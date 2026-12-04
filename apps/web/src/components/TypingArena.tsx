@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  MIN_RANKED_ACCURACY_BPS,
   applyKeystroke,
   buildCompletedSprint,
   buildWpmBuckets,
@@ -20,6 +21,7 @@ import {
   generatePrompt,
   recordPasteBlocked,
   type CompletedSprint,
+  type ComputedMetrics,
   type Difficulty,
   type GeneratedPrompt,
   type LayoutConfig,
@@ -86,6 +88,22 @@ function generateFreshPrompt(
   }
 
   return next;
+}
+
+function formatEligibilityLabel(metrics: ComputedMetrics): string {
+  if (metrics.isLeaderboardEligible) {
+    return "Ranked Eligible";
+  }
+
+  const reasons: string[] = [];
+  if (metrics.accuracyBps < MIN_RANKED_ACCURACY_BPS) {
+    reasons.push("< 85% accuracy");
+  }
+  if (!metrics.isPlausible) {
+    reasons.push("implausible speed");
+  }
+
+  return reasons.length > 0 ? `Unranked (${reasons.join(", ")})` : "Unranked";
 }
 
 function RaceTrackPreviewSlot({
@@ -157,6 +175,7 @@ export function TypingArena({
   const [isFocused, setIsFocused] = useState<boolean>(true);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const summaryRef = useRef<HTMLElement | null>(null);
   const typingStateRef = useRef<TypingState>(typingState);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const runIdRef = useRef<number>(0);
@@ -176,6 +195,13 @@ export function TypingArena({
   useEffect(() => {
     focusTypingInput();
   }, [prompt, focusTypingInput]);
+
+  // Move focus to the finished summary so Tab + Enter lands directly on Restart instead of falling back to body.
+  useEffect(() => {
+    if (typingState.status === "finished") {
+      summaryRef.current?.focus({ preventScroll: true });
+    }
+  }, [typingState.status]);
 
   // 1-second live telemetry ticker while the sprint is running.
   useEffect(() => {
@@ -498,9 +524,11 @@ export function TypingArena({
         <div className="flex flex-col gap-4">
           {typingState.status === "finished" && completedSprint ? (
             <section
+              ref={summaryRef}
+              tabIndex={-1}
               aria-label="Sprint summary"
               data-testid="sprint-summary"
-              className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8"
+              className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 outline-none sm:p-8"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-4">
                 <div>
@@ -520,9 +548,7 @@ export function TypingArena({
                       : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
                   }`}
                 >
-                  {completedSprint.metrics.isLeaderboardEligible
-                    ? "Ranked Eligible"
-                    : "Unranked (< 85% accuracy)"}
+                  {formatEligibilityLabel(completedSprint.metrics)}
                 </span>
               </div>
 
