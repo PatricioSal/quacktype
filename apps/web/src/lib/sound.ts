@@ -40,7 +40,7 @@ export function playKeyClick(kind: "normal" | "error" = "normal"): void {
 
   try {
     if (ctx.state === "suspended") {
-      void ctx.resume();
+      void ctx.resume().catch(() => {});
     }
 
     const now = ctx.currentTime;

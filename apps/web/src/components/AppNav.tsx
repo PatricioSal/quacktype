@@ -22,12 +22,12 @@ export function AppNav() {
     <header className="border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm">
       <nav
         aria-label="Primary navigation"
-        className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6"
+        className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6"
       >
-        <div className="flex items-center gap-6">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-6">
           <Link
             href="/"
-            className="flex items-center gap-2 text-sm font-semibold tracking-tight text-[var(--text)] transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded px-1 py-0.5"
+            className="flex shrink-0 items-center gap-2 rounded px-1 py-0.5 text-sm font-semibold tracking-tight text-[var(--text)] transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <span
               aria-hidden="true"
@@ -36,19 +36,20 @@ export function AppNav() {
             <span>Typing Arena</span>
           </Link>
 
-          <ul className="flex items-center gap-1 sm:gap-2">
+          <ul className="flex flex-wrap items-center gap-1 sm:gap-2">
             {NAV_ITEMS.map((item) => {
               const isActive =
                 item.href === "/"
                   ? pathname === "/"
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  : pathname === item.href ||
+                    Boolean(pathname?.startsWith(`${item.href}/`));
 
               return (
                 <li key={item.href}>
                   <Link
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
-                    className={`rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    className={`rounded-md px-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:px-2.5 ${
                       isActive
                         ? "bg-[var(--surface-alt)] text-[var(--accent)]"
                         : "text-[var(--muted)] hover:bg-[var(--surface-alt)]/60 hover:text-[var(--text)]"
@@ -62,7 +63,7 @@ export function AppNav() {
           </ul>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {isPreviewingPro ? (
             <span className="hidden sm:inline-flex items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--accent)]">
               Pro Preview
