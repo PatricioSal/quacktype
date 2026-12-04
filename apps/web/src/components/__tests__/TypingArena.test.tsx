@@ -310,4 +310,74 @@ describe("TypingArena", () => {
     expect(screen.queryByTestId("hud-wpm")).not.toBeInTheDocument();
     expect(screen.queryByTestId("hud-accuracy")).not.toBeInTheDocument();
   });
+
+  it("supports Tab+Enter restart directly from the finished sprint summary", async () => {
+    const user = userEvent.setup({ delay: null });
+    const seed = 5555;
+    const expectedPrompt = generatePrompt("easy", seed);
+
+    render(
+      <PreferencesProvider>
+        <button type="button">Simulated Nav Link</button>
+        <TypingArena initialSeed={seed} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    const input = screen.getByLabelText(/typing sprint input/i);
+
+    for (let i = 0; i < expectedPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: expectedPrompt.text[i]! });
+    }
+
+    expect(arena).toHaveAttribute("data-status", "finished");
+    expect(screen.getByTestId("sprint-summary")).toHaveFocus();
+
+    await user.keyboard("{Tab}{Enter}");
+
+    expect(arena).toHaveAttribute("data-status", "idle");
+    const wordsAfter = Array.from(arena.querySelectorAll("[data-word-index]")).map(
+      (el) => el.textContent,
+    );
+    expect(wordsAfter.join(" ")).not.toBe(expectedPrompt.text);
+    expect(screen.getByLabelText(/typing sprint input/i)).toHaveFocus();
+  });
+
+  it("shows implausible speed unranked reason instead of < 85% accuracy when accuracy is 100% and !isPlausible", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-12-04T12:00:00.000Z"));
+
+    const seed = 8080;
+    const expectedPrompt = generatePrompt("easy", seed);
+    const onComplete = vi.fn<(result: CompletedSprint) => void>();
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={seed} onComplete={onComplete} />
+      </PreferencesProvider>,
+    );
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+    const fullText = expectedPrompt.text;
+
+    for (let i = 0; i < fullText.length - 1; i += 1) {
+      fireEvent.keyDown(input, { key: fullText[i]! });
+    }
+
+    // Complete 30 words in 1 second -> > 1,000 WPM (100% accuracy, !isPlausible).
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    fireEvent.keyDown(input, { key: fullText[fullText.length - 1]! });
+
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    const completed = onComplete.mock.calls[0]![0];
+    expect(completed.metrics.accuracyBps).toBe(10_000);
+    expect(completed.metrics.isPlausible).toBe(false);
+    expect(completed.metrics.isLeaderboardEligible).toBe(false);
+
+    const summary = screen.getByTestId("sprint-summary");
+    expect(summary).toHaveTextContent(/unranked \(implausible speed\)/i);
+    expect(summary).not.toHaveTextContent(/< 85% accuracy/i);
+  });
 });
