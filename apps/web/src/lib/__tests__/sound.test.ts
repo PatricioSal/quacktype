@@ -45,4 +45,42 @@ describe("playKeyClick", () => {
     expect(stop).toHaveBeenCalledTimes(2);
     expect(connect).toHaveBeenCalledTimes(4);
   });
+
+  it("swallows rejected AudioContext.resume() promises when suspended", async () => {
+    vi.resetModules();
+
+    const resume = vi.fn(() => Promise.reject(new Error("Autoplay blocked")));
+    const start = vi.fn();
+    const stop = vi.fn();
+    const connect = vi.fn();
+    const setValueAtTime = vi.fn();
+    const exponentialRampToValueAtTime = vi.fn();
+
+    class SuspendedAudioContext {
+      state = "suspended";
+      currentTime = 0;
+      destination = {};
+      resume = resume;
+      createOscillator = vi.fn(() => ({
+        type: "sine",
+        frequency: { setValueAtTime, exponentialRampToValueAtTime },
+        connect,
+        start,
+        stop,
+      }));
+      createGain = vi.fn(() => ({
+        gain: { setValueAtTime, exponentialRampToValueAtTime },
+        connect,
+      }));
+    }
+
+    vi.stubGlobal("AudioContext", SuspendedAudioContext);
+
+    const { playKeyClick: freshPlayKeyClick } = await import("../sound");
+    expect(() => freshPlayKeyClick("normal")).not.toThrow();
+    expect(resume).toHaveBeenCalledTimes(1);
+
+    // Flush microtasks to verify no unhandled rejection occurs.
+    await Promise.resolve();
+  });
 });

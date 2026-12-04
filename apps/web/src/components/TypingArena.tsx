@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
@@ -51,6 +52,10 @@ const BOX_WIDTH_CLASS: Record<LayoutConfig["typingBoxWidth"], string> = {
 };
 
 const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
+
+// Single zero-width sentinel character kept in the hidden input so mobile/IME
+// virtual keyboards still emit an input/change event when Backspace is pressed.
+const INPUT_SENTINEL = "\u200B";
 
 function isHandledTypingKey(key: string): boolean {
   if (key === "Backspace" || key === " ") {
@@ -170,16 +175,29 @@ export function TypingArena({
     }
   }, []);
 
+  const syncInputCaretToSentinelEnd = useCallback(() => {
+    const input = inputRef.current;
+    if (!input || document.activeElement !== input) {
+      return;
+    }
+    try {
+      input.setSelectionRange(INPUT_SENTINEL.length, INPUT_SENTINEL.length);
+    } catch {
+      // Ignore selection range errors on unsupported inputs/environments.
+    }
+  }, []);
+
   const focusTypingInput = useCallback(() => {
     inputRef.current?.focus({ preventScroll: true });
-  }, []);
+    syncInputCaretToSentinelEnd();
+  }, [syncInputCaretToSentinelEnd]);
 
   // Focus typing input on mount and whenever a fresh prompt is committed (including restart from finished).
   useEffect(() => {
     focusTypingInput();
   }, [prompt, focusTypingInput]);
 
-  // Move focus to the finished summary so Tab + Enter lands directly on Restart instead of falling back to body.
+  // Move focus to the finished summary so Tab + Enter lands directly on Next Sprint instead of falling back to body.
   useEffect(() => {
     if (typingState.status === "finished") {
       summaryRef.current?.focus({ preventScroll: true });
@@ -276,31 +294,14 @@ export function TypingArena({
     [recordBlockedPasteAttempt],
   );
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === "Tab") {
-        // Allow native Tab traversal directly to the Restart button right after this input.
-        return;
-      }
-
-      if (event.ctrlKey || event.metaKey || event.altKey) {
-        // Never treat modifier shortcuts as typed errors; let browser paste fire onPaste.
-        return;
-      }
-
-      if (!isHandledTypingKey(event.key)) {
-        return;
-      }
-
+  const commitKeystroke = useCallback(
+    (key: string, now: number) => {
       const prev = typingStateRef.current;
       if (prev.status === "finished") {
         return;
       }
 
-      event.preventDefault();
-
-      const now = Date.now();
-      const next = applyKeystroke(prev, { key: event.key, timestampMs: now });
+      const next = applyKeystroke(prev, { key, timestampMs: now });
       if (next === prev) {
         return;
       }
@@ -323,6 +324,76 @@ export function TypingArena({
       }
     },
     [clearActiveInterval, difficulty, onComplete, prompt.seed, visual.soundEnabled],
+  );
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Tab") {
+        // Allow native Tab traversal directly to the Restart button right after this input.
+        return;
+      }
+
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        // Never treat modifier shortcuts as typed errors; let browser paste fire onPaste.
+        return;
+      }
+
+      if (!isHandledTypingKey(event.key)) {
+        // Unidentified/Process keys from mobile/IME virtual keyboards fall through to onChange.
+        return;
+      }
+
+      if (typingStateRef.current.status === "finished") {
+        return;
+      }
+
+      event.preventDefault();
+      commitKeystroke(event.key, Date.now());
+    },
+    [commitKeystroke],
+  );
+
+  const handleInputChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      if (typingStateRef.current.status === "finished") {
+        return;
+      }
+
+      const nativeEvent = event.nativeEvent as Event & { inputType?: string };
+      const inputType = nativeEvent.inputType ?? "";
+
+      if (inputType === "insertFromPaste" || inputType === "insertFromDrop") {
+        recordBlockedPasteAttempt();
+        queueMicrotask(syncInputCaretToSentinelEnd);
+        return;
+      }
+
+      const rawValue = event.target.value;
+      if (rawValue === INPUT_SENTINEL) {
+        return;
+      }
+
+      const now = Date.now();
+      if (
+        rawValue.length < INPUT_SENTINEL.length ||
+        inputType === "deleteContentBackward" ||
+        inputType === "deleteWordBackward"
+      ) {
+        commitKeystroke("Backspace", now);
+        queueMicrotask(syncInputCaretToSentinelEnd);
+        return;
+      }
+
+      const inserted = rawValue.replaceAll(INPUT_SENTINEL, "");
+      for (const char of Array.from(inserted)) {
+        if (isHandledTypingKey(char)) {
+          commitKeystroke(char, now);
+        }
+      }
+
+      queueMicrotask(syncInputCaretToSentinelEnd);
+    },
+    [commitKeystroke, recordBlockedPasteAttempt, syncInputCaretToSentinelEnd],
   );
 
   const liveStats = useMemo(() => {
@@ -398,6 +469,10 @@ export function TypingArena({
 
   const activeDifficultyMeta =
     DIFFICULTIES.find((item) => item.id === difficulty) ?? DIFFICULTIES[0]!;
+  const isFinished =
+    typingState.status === "finished" && completedSprint !== null;
+  const wordCountLabel = `${typingState.words.length} words`;
+  const showDifficultyHint = activeDifficultyMeta.hint !== wordCountLabel;
 
   const raceTrackPreviewPosition =
     isPreviewingPro && activeLayout.raceTrackPosition !== "hidden"
@@ -447,40 +522,43 @@ export function TypingArena({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Difficulty"
-          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1"
-        >
-          {DIFFICULTIES.map((tier) => {
-            const isSelected = difficulty === tier.id;
-            return (
-              <button
-                key={tier.id}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => handleDifficultyChange(tier.id)}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                  isSelected
-                    ? "bg-[var(--surface-alt)] text-[var(--accent)]"
-                    : "text-[var(--muted)] hover:text-[var(--text)]"
-                }`}
-              >
-                {tier.label}
-              </button>
-            );
-          })}
-        </div>
+      {!isFinished ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label="Difficulty"
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1"
+          >
+            {DIFFICULTIES.map((tier) => {
+              const isSelected = difficulty === tier.id;
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleDifficultyChange(tier.id)}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    isSelected
+                      ? "bg-[var(--surface-alt)] text-[var(--accent)]"
+                      : "text-[var(--muted)] hover:text-[var(--text)]"
+                  }`}
+                >
+                  {tier.label}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
-          <span>Free-Flow</span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">
-            {typingState.words.length} words ({activeDifficultyMeta.hint})
-          </span>
+          <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+            <span>Free-Flow</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              {wordCountLabel}
+              {showDifficultyHint ? ` (${activeDifficultyMeta.hint})` : ""}
+            </span>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <LiveHud
         wpm={liveStats.wpm}
@@ -505,7 +583,7 @@ export function TypingArena({
         }
       >
         <div className="flex flex-col gap-4">
-          {typingState.status === "finished" && completedSprint ? (
+          {isFinished ? (
             <MatchResults
               ref={summaryRef}
               summary={completedSprint}
@@ -527,12 +605,15 @@ export function TypingArena({
               <input
                 ref={inputRef}
                 type="text"
-                value=""
-                onChange={() => {}}
+                value={INPUT_SENTINEL}
+                onChange={handleInputChange}
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 onDrop={handleDrop}
-                onFocus={() => setIsFocused(true)}
+                onFocus={() => {
+                  setIsFocused(true);
+                  syncInputCaretToSentinelEnd();
+                }}
                 onBlur={() => setIsFocused(false)}
                 aria-label="Typing sprint input"
                 autoComplete="off"
@@ -689,37 +770,39 @@ export function TypingArena({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleRestart}
-                className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                <span>Restart</span>
-              </button>
+          {!isFinished ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleRestart}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  <span>Restart</span>
+                </button>
 
-              <span className="text-xs text-[var(--muted)]">
-                <kbd className="rounded border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text)]">
-                  Tab
-                </kbd>{" "}
-                +{" "}
-                <kbd className="rounded border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text)]">
-                  Enter
-                </kbd>{" "}
-                to restart
-              </span>
+                <span className="text-xs text-[var(--muted)]">
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text)]">
+                    Tab
+                  </kbd>{" "}
+                  +{" "}
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text)]">
+                    Enter
+                  </kbd>{" "}
+                  to restart
+                </span>
+              </div>
+
+              {typingState.pasteBlockedCount > 0 ? (
+                <span
+                  role="status"
+                  className="text-xs font-medium text-[var(--error)]"
+                >
+                  Paste disabled for fair play
+                </span>
+              ) : null}
             </div>
-
-            {typingState.pasteBlockedCount > 0 ? (
-              <span
-                role="status"
-                className="text-xs font-medium text-[var(--error)]"
-              >
-                Paste disabled for fair play
-              </span>
-            ) : null}
-          </div>
+          ) : null}
         </div>
 
         {isRightRaceTrack ? <RaceTrackPreviewSlot position="right" /> : null}

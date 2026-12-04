@@ -69,6 +69,8 @@ describe("TypingArena", () => {
 
     const words = arena.querySelectorAll("[data-word-index]");
     expect(words).toHaveLength(30);
+    expect(arena).toHaveTextContent("30 words");
+    expect(arena).not.toHaveTextContent("30 words (30 words)");
 
     const input = screen.getByLabelText(/typing sprint input/i);
     expect(input).toHaveFocus();
@@ -163,8 +165,16 @@ describe("TypingArena", () => {
     expect(completed.uncorrectedErrors).toBe(0);
     expect(completed.metrics.accuracyBps).toBe(10_000);
 
-    // Clicking Restart from the finished summary resets to idle and refocuses the input.
-    fireEvent.click(screen.getByRole("button", { name: /restart/i }));
+    // Finished screen hides duplicate top Difficulty and bottom Restart bars.
+    expect(
+      screen.queryByRole("group", { name: /^difficulty$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^restart$/i }),
+    ).not.toBeInTheDocument();
+
+    // Clicking Next Sprint from the finished summary resets to idle and refocuses the input.
+    fireEvent.click(screen.getByRole("button", { name: /next sprint/i }));
     expect(arena).toHaveAttribute("data-status", "idle");
     expect(arena).toHaveAttribute("data-paste-blocked-count", "0");
     expect(screen.getByLabelText(/typing sprint input/i)).toHaveFocus();
@@ -211,10 +221,11 @@ describe("TypingArena", () => {
     });
     expect(screen.getByTestId("hud-elapsed")).toHaveAttribute("data-elapsed-sec", "0");
 
-    // Switch to Hard and verify hard passage renders in idle.
+    // Switch to Hard and verify hard passage renders in idle with (Passage) hint.
     fireEvent.click(screen.getByRole("button", { name: /^hard$/i }));
     expect(arena).toHaveAttribute("data-difficulty", "hard");
     expect(arena).toHaveAttribute("data-status", "idle");
+    expect(arena).toHaveTextContent(/words \(Passage\)/);
     const hardWordsBefore = Array.from(
       arena.querySelectorAll("[data-word-index]"),
     ).map((el) => el.textContent);
@@ -332,8 +343,21 @@ describe("TypingArena", () => {
 
     expect(arena).toHaveAttribute("data-status", "finished");
     expect(screen.getByTestId("sprint-summary")).toHaveFocus();
+    expect(
+      screen.queryByRole("group", { name: /^difficulty$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^restart$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: /quick difficulty switch/i }),
+    ).toBeInTheDocument();
 
-    await user.keyboard("{Tab}{Enter}");
+    // First Tab from summaryRef lands directly on MatchResults' Next Sprint button.
+    await user.keyboard("{Tab}");
+    expect(screen.getByRole("button", { name: /next sprint/i })).toHaveFocus();
+
+    await user.keyboard("{Enter}");
 
     expect(arena).toHaveAttribute("data-status", "idle");
     const wordsAfter = Array.from(arena.querySelectorAll("[data-word-index]")).map(
@@ -341,6 +365,132 @@ describe("TypingArena", () => {
     );
     expect(wordsAfter.join(" ")).not.toBe(expectedPrompt.text);
     expect(screen.getByLabelText(/typing sprint input/i)).toHaveFocus();
+  });
+
+  it("supports mobile/IME Unidentified keydown + change fallback for insertion and backspace", () => {
+    const playSpy = vi.spyOn(soundModule, "playKeyClick").mockImplementation(() => {});
+    const seed = 6060;
+    const expectedPrompt = generatePrompt("easy", seed);
+    const firstWord = expectedPrompt.words[0]!;
+    const secondWord = expectedPrompt.words[1]!;
+
+    render(
+      <PreferencesProvider>
+        <PreferenceControlsHarness />
+        <TypingArena initialSeed={seed} />
+      </PreferencesProvider>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /enable block caret and sound/i }),
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    const input = screen.getByLabelText(/typing sprint input/i) as HTMLInputElement;
+    expect(input.value).toBe("\u200B");
+
+    // Simulate mobile/IME virtual keyboard inserting first character.
+    const keyDownEvent = createEvent.keyDown(input, {
+      key: "Unidentified",
+      keyCode: 229,
+    });
+    fireEvent(input, keyDownEvent);
+    expect(keyDownEvent.defaultPrevented).toBe(false);
+
+    fireEvent.change(input, { target: { value: `\u200B${firstWord[0]!}` } });
+    expect(arena).toHaveAttribute("data-status", "running");
+    expect(input.value).toBe("\u200B");
+    expect(playSpy).toHaveBeenCalledWith("normal");
+
+    const firstWordEl = arena.querySelector('[data-word-index="0"]');
+    expect(firstWordEl?.querySelector('[data-char-index="0"]')).toHaveAttribute(
+      "data-char-state",
+      "correct",
+    );
+
+    // Simulate mobile/IME Backspace deleting the sentinel character.
+    fireEvent.keyDown(input, { key: "Unidentified", keyCode: 229 });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(input.value).toBe("\u200B");
+    expect(firstWordEl?.querySelector('[data-char-index="0"]')).toHaveAttribute(
+      "data-char-state",
+      "pending",
+    );
+
+    // Simulate mobile/IME committing the full first word + space, plus first char of second word.
+    fireEvent.keyDown(input, { key: "Unidentified", keyCode: 229 });
+    fireEvent.change(input, {
+      target: { value: `\u200B${firstWord} ${secondWord[0]!}` },
+    });
+    expect(input.value).toBe("\u200B");
+    expect(firstWordEl).toHaveAttribute("data-word-state", "completed");
+
+    const secondWordEl = arena.querySelector('[data-word-index="1"]');
+    expect(secondWordEl).toHaveAttribute("data-word-state", "active");
+    expect(secondWordEl?.querySelector('[data-char-index="0"]')).toHaveAttribute(
+      "data-char-state",
+      "correct",
+    );
+    expect(secondWordEl?.querySelector('[data-char-index="1"]')).toHaveAttribute(
+      "data-char-state",
+      "pending",
+    );
+  });
+
+  it("does not double-fire normal desktop keystrokes through both onKeyDown and onChange", async () => {
+    const user = userEvent.setup({ delay: null });
+    const seed = 7070;
+    const expectedPrompt = generatePrompt("easy", seed);
+    const firstWord = expectedPrompt.words[0]!;
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={seed} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    const input = screen.getByLabelText(/typing sprint input/i) as HTMLInputElement;
+    expect(input).toHaveFocus();
+    expect(input.value).toBe("\u200B");
+
+    // Type the first two characters via realistic desktop keyboard events.
+    await user.keyboard(firstWord.slice(0, 2));
+
+    const firstWordEl = arena.querySelector('[data-word-index="0"]');
+    expect(firstWordEl?.querySelector('[data-char-index="0"]')).toHaveAttribute(
+      "data-char-state",
+      "correct",
+    );
+    expect(firstWordEl?.querySelector('[data-char-index="1"]')).toHaveAttribute(
+      "data-char-state",
+      "correct",
+    );
+    // Caret must sit at char 2 (not char 4 from double-firing).
+    expect(firstWordEl?.querySelector('[data-char-index="2"]')).toHaveAttribute(
+      "data-caret-active",
+      "true",
+    );
+    expect(firstWordEl?.querySelector('[data-char-index="2"]')).toHaveAttribute(
+      "data-char-state",
+      "pending",
+    );
+
+    // Backspace once must delete only char 1 (caret back to char 1, not char 0).
+    await user.keyboard("{Backspace}");
+    expect(firstWordEl?.querySelector('[data-char-index="0"]')).toHaveAttribute(
+      "data-char-state",
+      "correct",
+    );
+    expect(firstWordEl?.querySelector('[data-char-index="1"]')).toHaveAttribute(
+      "data-char-state",
+      "pending",
+    );
+    expect(firstWordEl?.querySelector('[data-char-index="1"]')).toHaveAttribute(
+      "data-caret-active",
+      "true",
+    );
+    expect(input.value).toBe("\u200B");
   });
 
   it("shows implausible speed unranked reason instead of < 85% accuracy when accuracy is 100% and !isPlausible", () => {
