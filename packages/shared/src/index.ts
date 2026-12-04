@@ -5,3 +5,5 @@ export * from "./schemas/telemetry";
 export * from "./prompts/prng";
 export * from "./prompts/word-banks";
 export * from "./prompts/generator";
+export * from "./engine/metrics";
+export * from "./engine/typing-engine";
