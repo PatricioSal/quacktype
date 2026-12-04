@@ -19,6 +19,11 @@ export type KeystrokeEvent = {
   timestampMs: number;
 };
 
+export type CorrectCharDelta = {
+  timestampMs: number;
+  delta: 1 | -1;
+};
+
 export type TypingState = {
   promptText: string;
   words: string[];
@@ -41,7 +46,7 @@ export type TypingState = {
   totalTypedChars: number;
   currentWordStartedAtMs: number | null;
   currentWordErrors: number;
-  correctKeystrokeTimestampsMs: number[];
+  correctCharDeltas: CorrectCharDelta[];
 };
 
 export type CompletedSprint = {
@@ -97,9 +102,12 @@ function computeCharCounts(
     totalTypedChars += typed.length;
 
     // Count the separating space after every non-final completed word.
+    // Credit correctChars only when the word had no skipped characters (matches Space accounting).
     if (i < words.length - 1) {
-      correctChars += 1;
       totalTypedChars += 1;
+      if (typed.length >= target.length) {
+        correctChars += 1;
+      }
     }
   }
 
@@ -152,7 +160,7 @@ export function createTypingState(
     totalTypedChars: 0,
     currentWordStartedAtMs: null,
     currentWordErrors: 0,
-    correctKeystrokeTimestampsMs: [],
+    correctCharDeltas: [],
   };
 }
 
@@ -184,6 +192,10 @@ export function applyKeystroke(
       targetWord[deletedIndex] !== deletedChar;
     const nextInput = state.currentInput.slice(0, -1);
 
+    const nextCorrectCharDeltas = wasError
+      ? state.correctCharDeltas
+      : [...state.correctCharDeltas, { timestampMs, delta: -1 as const }];
+
     const counts = computeCharCounts(
       state.words,
       state.completedInputs,
@@ -195,6 +207,7 @@ export function applyKeystroke(
       ...state,
       currentInput: nextInput,
       correctedErrors: state.correctedErrors + (wasError ? 1 : 0),
+      correctCharDeltas: nextCorrectCharDeltas,
       ...counts,
     };
   }
@@ -214,7 +227,7 @@ export function applyKeystroke(
       0,
       targetWord.length - state.currentInput.length,
     );
-    const isSpaceCorrect = skippedChars === 0;
+    const isSpaceCorrect = !isLastWord && skippedChars === 0;
     const wordStartedAt = state.currentWordStartedAtMs ?? timestampMs;
     const wordTiming: WordTiming = {
       wordIndex: state.currentWordIndex,
@@ -230,9 +243,9 @@ export function applyKeystroke(
       ...state.keystrokeTimestampsMs,
       timestampMs,
     ];
-    const nextCorrectKeystrokeTimestamps = isSpaceCorrect
-      ? [...state.correctKeystrokeTimestampsMs, timestampMs]
-      : state.correctKeystrokeTimestampsMs;
+    const nextCorrectCharDeltas = isSpaceCorrect
+      ? [...state.correctCharDeltas, { timestampMs, delta: 1 as const }]
+      : state.correctCharDeltas;
     const nextErrorTimestamps = isSpaceCorrect
       ? state.errorTimestampsMs
       : [...state.errorTimestampsMs, timestampMs];
@@ -255,7 +268,7 @@ export function applyKeystroke(
       correctKeystrokes: state.correctKeystrokes + (isSpaceCorrect ? 1 : 0),
       keystrokeTimestampsMs: nextKeystrokeTimestamps,
       errorTimestampsMs: nextErrorTimestamps,
-      correctKeystrokeTimestampsMs: nextCorrectKeystrokeTimestamps,
+      correctCharDeltas: nextCorrectCharDeltas,
       wordTimings: nextWordTimings,
       currentWordStartedAtMs: isLastWord ? null : timestampMs,
       currentWordErrors: 0,
@@ -277,9 +290,9 @@ export function applyKeystroke(
   const nextTotalKeystrokes = state.totalKeystrokes + 1;
   const nextCorrectKeystrokes = state.correctKeystrokes + (isCorrect ? 1 : 0);
   const nextKeystrokeTimestamps = [...state.keystrokeTimestampsMs, timestampMs];
-  const nextCorrectKeystrokeTimestamps = isCorrect
-    ? [...state.correctKeystrokeTimestampsMs, timestampMs]
-    : state.correctKeystrokeTimestampsMs;
+  const nextCorrectCharDeltas = isCorrect
+    ? [...state.correctCharDeltas, { timestampMs, delta: 1 as const }]
+    : state.correctCharDeltas;
   const nextErrorTimestamps = isCorrect
     ? state.errorTimestampsMs
     : [...state.errorTimestampsMs, timestampMs];
@@ -319,7 +332,7 @@ export function applyKeystroke(
       correctKeystrokes: nextCorrectKeystrokes,
       keystrokeTimestampsMs: nextKeystrokeTimestamps,
       errorTimestampsMs: nextErrorTimestamps,
-      correctKeystrokeTimestampsMs: nextCorrectKeystrokeTimestamps,
+      correctCharDeltas: nextCorrectCharDeltas,
       wordTimings: [...state.wordTimings, wordTiming],
       currentWordStartedAtMs: null,
       currentWordErrors: 0,
@@ -343,7 +356,7 @@ export function applyKeystroke(
     correctKeystrokes: nextCorrectKeystrokes,
     keystrokeTimestampsMs: nextKeystrokeTimestamps,
     errorTimestampsMs: nextErrorTimestamps,
-    correctKeystrokeTimestampsMs: nextCorrectKeystrokeTimestamps,
+    correctCharDeltas: nextCorrectCharDeltas,
     currentWordStartedAtMs: wordStartedAtMs,
     currentWordErrors: nextWordErrors,
     ...counts,
@@ -373,10 +386,11 @@ export function buildWpmBuckets(
   const correctPerBucket = new Array<number>(totalSeconds).fill(0);
   const errorsPerBucket = new Array<number>(totalSeconds).fill(0);
 
-  for (const ts of state.correctKeystrokeTimestampsMs) {
-    const offset = Math.max(0, ts - startedAtMs);
+  for (const entry of state.correctCharDeltas) {
+    const offset = Math.max(0, entry.timestampMs - startedAtMs);
     const bucketIdx = Math.min(totalSeconds - 1, Math.floor(offset / 1000));
-    correctPerBucket[bucketIdx] = (correctPerBucket[bucketIdx] ?? 0) + 1;
+    correctPerBucket[bucketIdx] =
+      (correctPerBucket[bucketIdx] ?? 0) + entry.delta;
   }
 
   for (const ts of state.errorTimestampsMs) {
@@ -390,7 +404,10 @@ export function buildWpmBuckets(
 
   for (let i = 0; i < totalSeconds; i += 1) {
     const second = i + 1;
-    cumulativeCorrect += correctPerBucket[i] ?? 0;
+    cumulativeCorrect = Math.max(
+      0,
+      cumulativeCorrect + (correctPerBucket[i] ?? 0),
+    );
     const bucketElapsedMs = Math.min(elapsedMs, second * 1000);
     const { wpmTenths } = calculateMetrics({
       correctChars: cumulativeCorrect,

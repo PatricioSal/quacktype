@@ -284,4 +284,58 @@ describe("buildWpmBuckets & buildCompletedSprint", () => {
     expect(completed.uncorrectedErrors).toBe(2);
     expect(completed.correctedErrors).toBe(0);
   });
+
+  it("keeps final bucket WPM aligned with metrics.wpmTenths when backspacing a previously-correct character", () => {
+    // Type "theur" for "their" ('r' at index 4 is correct), backspace over 'r' and 'u', then type "ir"
+    let state = createTypingState("their dog", "strict_word_lock");
+    state = typeSequence(
+      state,
+      [
+        "t",
+        "h",
+        "e",
+        "u",
+        "r",
+        "Backspace",
+        "Backspace",
+        "i",
+        "r",
+        " ",
+        "d",
+        "o",
+        "g",
+      ],
+      1000,
+      200,
+    );
+
+    expect(state.status).toBe("finished");
+    expect(state.correctChars).toBe("their dog".length);
+
+    const completed = buildCompletedSprint(state, "easy", 7);
+    const lastBucket = completed.buckets[completed.buckets.length - 1];
+    expect(lastBucket).toBeDefined();
+    expect(lastBucket!.wpmTenths).toBe(completed.metrics.wpmTenths);
+  });
+
+  it("keeps correctChars and final bucket WPM aligned on early Space in free_flow", () => {
+    // Press Space early on non-final word "hello" after typing "he" (3 skipped chars), then type "world"
+    let state = createTypingState("hello world", "free_flow");
+    state = typeSequence(
+      state,
+      ["h", "e", " ", "w", "o", "r", "l", "d"],
+      1000,
+      250,
+    );
+
+    expect(state.status).toBe("finished");
+    // 'h','e' (2) + no credit for premature Space (0) + 'w','o','r','l','d' (5) = 7
+    expect(state.correctChars).toBe(7);
+    expect(state.uncorrectedErrors).toBe(3);
+
+    const completed = buildCompletedSprint(state, "easy", 9);
+    const lastBucket = completed.buckets[completed.buckets.length - 1];
+    expect(lastBucket).toBeDefined();
+    expect(lastBucket!.wpmTenths).toBe(completed.metrics.wpmTenths);
+  });
 });
