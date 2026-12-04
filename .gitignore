@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js / Build outputs
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Tests & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Tooling & SDD scratch
+.superpowers/
+.worktrees/
+.DS_Store
+Thumbs.db
