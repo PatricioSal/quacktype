@@ -1,0 +1,282 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BUILT_IN_LAYOUT_PRESETS, THEMES, type ThemeId } from "@typing-game/shared";
+import { PreferencesProvider } from "../PreferencesProvider";
+import { VisualSettingsPanel } from "../VisualSettingsPanel";
+import { LayoutCustomizer } from "../LayoutCustomizer";
+import { AppNav } from "../AppNav";
+import { STORAGE_KEYS } from "../../lib/storage";
+import * as soundLib from "../../lib/sound";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/settings",
+}));
+
+function renderSettingsShell() {
+  return render(
+    <PreferencesProvider>
+      <AppNav />
+      <main>
+        <VisualSettingsPanel />
+        <LayoutCustomizer />
+      </main>
+    </PreferencesProvider>,
+  );
+}
+
+describe("VisualSettingsPanel & LayoutCustomizer", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.font;
+    delete document.documentElement.dataset.size;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("renders all 5 themes with swatch previews and persists nord, fira-code, lg, block caret, and soundEnabled", () => {
+    const playClickSpy = vi.spyOn(soundLib, "playKeyClick").mockImplementation(() => {});
+
+    renderSettingsShell();
+
+    // All 5 themes should be present with color swatch chips.
+    const themeGroup = screen.getByRole("group", { name: /theme/i });
+    const themeIds: ThemeId[] = ["obsidian", "paper", "nord", "terminal", "warm-sand"];
+    for (const id of themeIds) {
+      const btn = themeGroup.querySelector(`[data-theme-option="${id}"]`);
+      expect(btn).not.toBeNull();
+      expect(btn?.querySelectorAll("[data-swatch]").length).toBeGreaterThanOrEqual(3);
+      expect(THEMES[id]).toBeDefined();
+    }
+
+    // Select theme "nord"
+    fireEvent.click(within(themeGroup).getByRole("button", { name: /nord/i }));
+    expect(document.documentElement.dataset.theme).toBe("nord");
+
+    // Select font "fira-code"
+    const fontGroup = screen.getByRole("group", { name: /font family/i });
+    fireEvent.click(within(fontGroup).getByRole("button", { name: /fira code/i }));
+    expect(document.documentElement.dataset.font).toBe("fira-code");
+
+    // Select font size "lg"
+    const sizeGroup = screen.getByRole("group", { name: /font size/i });
+    fireEvent.click(within(sizeGroup).getByRole("button", { name: /large/i }));
+    expect(document.documentElement.dataset.size).toBe("lg");
+
+    // Select caret style "block"
+    const caretGroup = screen.getByRole("group", { name: /caret style/i });
+    fireEvent.click(within(caretGroup).getByRole("button", { name: /block/i }));
+
+    // Toggle soundEnabled on + test sound button + HUD & caret switches
+    const soundSwitch = screen.getByRole("switch", { name: /keystroke sound/i });
+    expect(soundSwitch).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(soundSwitch);
+    expect(soundSwitch).toHaveAttribute("aria-checked", "true");
+    expect(playClickSpy).toHaveBeenCalledWith("normal");
+
+    fireEvent.click(screen.getByRole("button", { name: /test sound/i }));
+    expect(playClickSpy).toHaveBeenCalledTimes(2);
+
+    const smoothCaretSwitch = screen.getByRole("switch", { name: /smooth caret/i });
+    const liveWpmSwitch = screen.getByRole("switch", { name: /live wpm/i });
+    const liveAccuracySwitch = screen.getByRole("switch", { name: /live accuracy/i });
+    fireEvent.click(smoothCaretSwitch);
+    fireEvent.click(liveWpmSwitch);
+    fireEvent.click(liveAccuracySwitch);
+
+    // Verify persistence to localStorage
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.visual) ?? "{}");
+    expect(stored).toMatchObject({
+      theme: "nord",
+      fontFamily: "fira-code",
+      fontSize: "lg",
+      caretStyle: "block",
+      smoothCaret: false,
+      showLiveWpm: false,
+      showLiveAccuracy: false,
+      soundEnabled: true,
+    });
+  });
+
+  it("validates guest nickname against DisplayNameSchema, shows inline alert on invalid input, and saves valid names", () => {
+    renderSettingsShell();
+
+    const input = screen.getByLabelText(/guest display name/i);
+    const saveButton = screen.getByRole("button", { name: /save name/i });
+
+    const beforeStored = JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}");
+
+    // Invalid short name "x"
+    fireEvent.change(input, { target: { value: "x" } });
+    fireEvent.click(saveButton);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+
+    const afterInvalidShort = JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}");
+    expect(afterInvalidShort.displayName).toBe(beforeStored.displayName);
+
+    // Invalid characters "bad<script>"
+    fireEvent.change(input, { target: { value: "bad<script>" } });
+    fireEvent.click(saveButton);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    // Valid name "TurboTyper"
+    fireEvent.change(input, { target: { value: "  TurboTyper  " } });
+    fireEvent.click(saveButton);
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "false");
+
+    const persistedGuest = JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}");
+    expect(persistedGuest.displayName).toBe("TurboTyper");
+
+    // AppNav guest badge updates immediately
+    const nav = screen.getByRole("navigation", { name: /primary navigation/i });
+    expect(within(nav).getByText("TurboTyper")).toBeInTheDocument();
+  });
+
+  it("allows free users to switch between built-in minimal and arena presets and persists to localStorage", () => {
+    renderSettingsShell();
+
+    const presetGroup = screen.getByRole("group", { name: /built-in presets/i });
+    const minimalBtn = within(presetGroup).getByRole("button", { name: /minimal/i });
+    const arenaBtn = within(presetGroup).getByRole("button", { name: /arena/i });
+
+    expect(minimalBtn).toHaveAttribute("aria-pressed", "true");
+    expect(arenaBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(arenaBtn);
+    expect(arenaBtn).toHaveAttribute("aria-pressed", "true");
+    expect(minimalBtn).toHaveAttribute("aria-pressed", "false");
+
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.arena,
+    );
+
+    const wireframe = screen.getByTestId("layout-wireframe-preview");
+    expect(wireframe).toHaveAttribute("data-preview-preset", "arena");
+    expect(wireframe).toHaveAttribute("data-preview-race-track", "top");
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "wide");
+
+    fireEvent.click(minimalBtn);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.minimal,
+    );
+    expect(wireframe).toHaveAttribute("data-preview-preset", "minimal");
+  });
+
+  it("unlocks all 5 custom layout controls in Pro Preview Sandbox, updates wireframe live, and does not mutate localStorage", () => {
+    renderSettingsShell();
+
+    // Persist "minimal" first so we can prove saved layout is never overwritten during preview.
+    const presetGroup = screen.getByRole("group", { name: /built-in presets/i });
+    fireEvent.click(within(presetGroup).getByRole("button", { name: /minimal/i }));
+
+    // Custom controls are initially disabled for free users before entering Pro Preview
+    const raceTrackGroup = screen.getByRole("group", { name: /race track position/i });
+    expect(within(raceTrackGroup).getByRole("button", { name: /^right$/i })).toBeDisabled();
+
+    // Enter Pro Preview Sandbox
+    fireEvent.click(screen.getByRole("button", { name: /preview pro layout/i }));
+
+    const rightBtn = within(raceTrackGroup).getByRole("button", { name: /^right$/i });
+    const narrowBtn = within(
+      screen.getByRole("group", { name: /typing box width/i }),
+    ).getByRole("button", { name: /narrow/i });
+    const sidebarSparklineBtn = within(
+      screen.getByRole("group", { name: /sparkline position/i }),
+    ).getByRole("button", { name: /sidebar/i });
+    const barsRivalBtn = within(
+      screen.getByRole("group", { name: /rival display/i }),
+    ).getByRole("button", { name: /progress bars/i });
+    const detailedHudBtn = within(
+      screen.getByRole("group", { name: /hud density/i }),
+    ).getByRole("button", { name: /detailed/i });
+
+    expect(rightBtn).toBeEnabled();
+    expect(narrowBtn).toBeEnabled();
+    expect(sidebarSparklineBtn).toBeEnabled();
+    expect(barsRivalBtn).toBeEnabled();
+    expect(detailedHudBtn).toBeEnabled();
+
+    fireEvent.click(rightBtn);
+    fireEvent.click(narrowBtn);
+    fireEvent.click(sidebarSparklineBtn);
+    fireEvent.click(barsRivalBtn);
+    fireEvent.click(detailedHudBtn);
+
+    const wireframe = screen.getByTestId("layout-wireframe-preview");
+    expect(wireframe).toHaveAttribute("data-preview-preset", "custom");
+    expect(wireframe).toHaveAttribute("data-preview-race-track", "right");
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
+    expect(wireframe).toHaveAttribute("data-preview-sparkline", "sidebar");
+    expect(wireframe).toHaveAttribute("data-preview-rival-display", "bars");
+    expect(wireframe).toHaveAttribute("data-preview-hud-density", "detailed");
+
+    // Link to test immediately in Solo Arena
+    const testArenaLink = screen.getByRole("link", { name: /test in solo arena/i });
+    expect(testArenaLink).toHaveAttribute("href", "/");
+
+    // Saved layout in localStorage must remain the untouched free preset
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.minimal,
+    );
+  });
+
+  it('gates "Save Custom Layout" for free users with the accessible "Pro Layout — Coming Soon" modal and restores preset on Exit Preview', () => {
+    renderSettingsShell();
+
+    // Save "arena" as the persisted free preset
+    const presetGroup = screen.getByRole("group", { name: /built-in presets/i });
+    fireEvent.click(within(presetGroup).getByRole("button", { name: /arena/i }));
+
+    // Enter Pro Preview and modify layout
+    fireEvent.click(screen.getByRole("button", { name: /preview pro layout/i }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: /typing box width/i })).getByRole("button", {
+        name: /narrow/i,
+      }),
+    );
+
+    const wireframe = screen.getByTestId("layout-wireframe-preview");
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
+
+    // Clicking "Save Custom Layout" while plan === "free" opens modal and does not persist
+    fireEvent.click(screen.getByRole("button", { name: /save custom layout/i }));
+
+    const dialog = screen.getByRole("dialog", { name: /pro layout — coming soon/i });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.arena,
+    );
+
+    // Pressing Escape closes the modal while keeping preview active
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
+
+    // Reopen modal and verify "Keep Previewing" closes modal without discarding preview
+    fireEvent.click(screen.getByRole("button", { name: /save custom layout/i }));
+    const reopenedDialog = screen.getByRole("dialog", { name: /pro layout — coming soon/i });
+    fireEvent.click(within(reopenedDialog).getByRole("button", { name: /keep previewing/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
+
+    // Clicking "Exit Preview" restores the saved free preset cleanly
+    fireEvent.click(screen.getByRole("button", { name: /exit preview/i }));
+    expect(wireframe).toHaveAttribute("data-preview-preset", "arena");
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "wide");
+    expect(
+      within(screen.getByRole("group", { name: /typing box width/i })).getByRole("button", {
+        name: /narrow/i,
+      }),
+    ).toBeDisabled();
+  });
+});
