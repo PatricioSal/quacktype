@@ -12,7 +12,6 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  MIN_RANKED_ACCURACY_BPS,
   applyKeystroke,
   buildCompletedSprint,
   buildWpmBuckets,
@@ -21,7 +20,6 @@ import {
   generatePrompt,
   recordPasteBlocked,
   type CompletedSprint,
-  type ComputedMetrics,
   type Difficulty,
   type GeneratedPrompt,
   type LayoutConfig,
@@ -29,6 +27,7 @@ import {
 } from "@typing-game/shared";
 import { usePreferences } from "./PreferencesProvider";
 import { LiveHud } from "./LiveHud";
+import { MatchResults } from "./MatchResults";
 import { playKeyClick } from "../lib/sound";
 
 export interface TypingArenaProps {
@@ -88,22 +87,6 @@ function generateFreshPrompt(
   }
 
   return next;
-}
-
-function formatEligibilityLabel(metrics: ComputedMetrics): string {
-  if (metrics.isLeaderboardEligible) {
-    return "Ranked Eligible";
-  }
-
-  const reasons: string[] = [];
-  if (metrics.accuracyBps < MIN_RANKED_ACCURACY_BPS) {
-    reasons.push("< 85% accuracy");
-  }
-  if (!metrics.isPlausible) {
-    reasons.push("implausible speed");
-  }
-
-  return reasons.length > 0 ? `Unranked (${reasons.join(", ")})` : "Unranked";
 }
 
 function RaceTrackPreviewSlot({
@@ -523,110 +506,13 @@ export function TypingArena({
       >
         <div className="flex flex-col gap-4">
           {typingState.status === "finished" && completedSprint ? (
-            <section
+            <MatchResults
               ref={summaryRef}
-              tabIndex={-1}
-              aria-label="Sprint summary"
-              data-testid="sprint-summary"
-              className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 outline-none sm:p-8"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-4">
-                <div>
-                  <h2 className="text-base font-semibold tracking-tight text-[var(--text)]">
-                    Sprint Complete
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[var(--muted)]">
-                    {activeDifficultyMeta.label} · Free-Flow · Seed #
-                    {completedSprint.promptSeed}
-                  </p>
-                </div>
-
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                    completedSprint.metrics.isLeaderboardEligible
-                      ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
-                      : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
-                  }`}
-                >
-                  {formatEligibilityLabel(completedSprint.metrics)}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 p-3.5">
-                  <div className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                    Net WPM
-                  </div>
-                  <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--accent)]">
-                    {(completedSprint.metrics.wpmTenths / 10).toFixed(1)}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 p-3.5">
-                  <div className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                    Accuracy
-                  </div>
-                  <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                    {(completedSprint.metrics.accuracyBps / 100).toFixed(1)}%
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 p-3.5">
-                  <div className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                    Gross WPM
-                  </div>
-                  <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                    {(completedSprint.metrics.grossWpmTenths / 10).toFixed(1)}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 p-3.5">
-                  <div className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                    Time
-                  </div>
-                  <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                    {(completedSprint.elapsedMs / 1000).toFixed(1)}s
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[var(--muted)]">
-                <span>
-                  Corrected errors:{" "}
-                  <strong className="font-medium tabular-nums text-[var(--text)]">
-                    {completedSprint.correctedErrors}
-                  </strong>
-                </span>
-                <span>
-                  Uncorrected errors:{" "}
-                  <strong className="font-medium tabular-nums text-[var(--text)]">
-                    {completedSprint.uncorrectedErrors}
-                  </strong>
-                </span>
-                {completedSprint.telemetry.pasteBlockedCount > 0 ? (
-                  <span className="text-[var(--error)]">
-                    Paste blocked:{" "}
-                    <strong className="font-medium tabular-nums">
-                      {completedSprint.telemetry.pasteBlockedCount}
-                    </strong>
-                  </span>
-                ) : null}
-              </div>
-
-              {completedSprint.hardestWords.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-[var(--muted)]">Slowest words:</span>
-                  {completedSprint.hardestWords.map((item) => (
-                    <span
-                      key={`${item.wordIndex}-${item.word}`}
-                      className="rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-2 py-0.5 font-mono text-[var(--text)]"
-                    >
-                      {item.word}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </section>
+              summary={completedSprint}
+              sparklinePosition={activeLayout.sparklinePosition}
+              onRestart={handleRestart}
+              onChangeDifficulty={handleDifficultyChange}
+            />
           ) : (
             <div
               onClick={focusTypingInput}
