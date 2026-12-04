@@ -8,6 +8,7 @@ out/
 dist/
 build/
 *.tsbuildinfo
+next-env.d.ts
 
 # Environment & local secrets
 .env

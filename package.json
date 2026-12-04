@@ -1,0 +1,11 @@
+{
+  "name": "typing-game",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev": "corepack pnpm --filter @typing-game/web dev",
+    "build": "corepack pnpm -r --if-present build",
+    "typecheck": "corepack pnpm -r typecheck",
+    "test": "corepack pnpm -r test"
+  }
+}
