@@ -2,6 +2,8 @@ export const SHARED_VERSION = "0.1.0" as const;
 
 export * from "./schemas/settings";
 export * from "./schemas/telemetry";
+export * from "./schemas/api";
+export * from "./crypto/hmac";
 export * from "./prompts/prng";
 export * from "./prompts/word-banks";
 export * from "./prompts/generator";
