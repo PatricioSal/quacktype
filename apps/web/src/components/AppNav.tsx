@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AuthMenu } from "@/components/AuthMenu";
 import { usePreferences } from "@/components/PreferencesProvider";
 
 const NAV_ITEMS = [
@@ -12,11 +13,11 @@ const NAV_ITEMS = [
 ] as const;
 
 /**
- * Minimalist keyboard-friendly top navigation bar with live guest identity pill.
+ * Minimalist keyboard-friendly top navigation bar with live identity & auth controls.
  */
 export function AppNav() {
   const pathname = usePathname();
-  const { guest, isPreviewingPro } = usePreferences();
+  const { isPreviewingPro } = usePreferences();
 
   return (
     <header className="border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm">
@@ -70,13 +71,7 @@ export function AppNav() {
             </span>
           ) : null}
 
-          <Link
-            href="/settings"
-            title="Edit guest display name and preferences"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            <span className="max-w-[10rem] truncate">{guest.displayName}</span>
-          </Link>
+          <AuthMenu />
         </div>
       </nav>
     </header>

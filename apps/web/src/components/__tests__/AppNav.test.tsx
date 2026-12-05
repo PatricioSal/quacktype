@@ -1,19 +1,39 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthSessionState } from "@/lib/auth-client";
 import { PreferencesProvider } from "../PreferencesProvider";
 import { AppNav } from "../AppNav";
 
 const usePathnameMock = vi.fn<() => string | null>(() => null);
+const useAuthSessionMock = vi.fn<() => AuthSessionState>(() => ({
+  user: null,
+  isPending: false,
+}));
+const signInSocialMock = vi.fn().mockResolvedValue(undefined);
+const signOutMock = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("next/navigation", () => ({
   usePathname: () => usePathnameMock(),
 }));
 
+vi.mock("@/lib/auth-client", () => ({
+  useAuthSession: () => useAuthSessionMock(),
+  signIn: {
+    social: (...args: unknown[]) => signInSocialMock(...args),
+  },
+  signOut: (...args: unknown[]) => signOutMock(...args),
+}));
+
 describe("AppNav", () => {
   afterEach(() => {
     cleanup();
+    localStorage.clear();
     usePathnameMock.mockReset();
     usePathnameMock.mockReturnValue(null);
+    useAuthSessionMock.mockReset();
+    useAuthSessionMock.mockReturnValue({ user: null, isPending: false });
+    signInSocialMock.mockClear();
+    signOutMock.mockClear();
   });
 
   it("renders safely when usePathname returns null and uses wrapping layout classes", () => {
@@ -52,5 +72,78 @@ describe("AppNav", () => {
     expect(screen.getByRole("link", { name: /^solo$/i })).not.toHaveAttribute(
       "aria-current",
     );
+  });
+
+  it("renders Guest display name link to /settings and Sign in menu with GitHub & Google OAuth triggers when signed out", () => {
+    usePathnameMock.mockReturnValue("/");
+
+    render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    const guestLink = screen.getByRole("link", { name: /guest-/i });
+    expect(guestLink).toHaveAttribute("href", "/settings");
+
+    const signInButton = screen.getByRole("button", { name: /^sign in$/i });
+    expect(signInButton).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("button", { name: /continue with github/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(signInButton);
+    expect(signInButton).toHaveAttribute("aria-expanded", "true");
+
+    const githubBtn = screen.getByRole("button", {
+      name: /continue with github/i,
+    });
+    const googleBtn = screen.getByRole("button", {
+      name: /continue with google/i,
+    });
+    expect(githubBtn).toBeInTheDocument();
+    expect(googleBtn).toBeInTheDocument();
+
+    fireEvent.click(githubBtn);
+    expect(signInSocialMock).toHaveBeenCalledWith({ provider: "github" });
+
+    fireEvent.click(googleBtn);
+    expect(signInSocialMock).toHaveBeenCalledWith({ provider: "google" });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(signInButton).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("button", { name: /continue with github/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders authenticated displayName link to /profile and Sign out button when signed in", () => {
+    usePathnameMock.mockReturnValue("/");
+    useAuthSessionMock.mockReturnValue({
+      user: {
+        id: "user_123",
+        email: "ada@example.com",
+        displayName: "Ada Lovelace",
+        image: null,
+        plan: "free",
+      },
+      isPending: false,
+    });
+
+    render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    const profileLink = screen.getByRole("link", { name: /ada lovelace/i });
+    expect(profileLink).toHaveAttribute("href", "/profile");
+    expect(
+      screen.queryByRole("button", { name: /^sign in$/i }),
+    ).not.toBeInTheDocument();
+
+    const signOutButton = screen.getByRole("button", { name: /^sign out$/i });
+    fireEvent.click(signOutButton);
+    expect(signOutMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,44 @@
+import type { Plan } from "@typing-game/shared";
+import { headers } from "next/headers";
+import { hasDatabaseUrl } from "../db";
+import { getAuth } from "./auth";
+
+export type AuthenticatedUser = {
+  id: string;
+  email: string;
+  displayName: string;
+  image: string | null;
+  plan: Plan;
+};
+
+export async function getServerSession(
+  reqHeaders?: Headers,
+): Promise<AuthenticatedUser | null> {
+  if (!hasDatabaseUrl()) {
+    return null;
+  }
+
+  const resolvedHeaders = reqHeaders ?? (await headers());
+  const sessionResult = await getAuth().api.getSession({
+    headers: resolvedHeaders,
+  });
+
+  if (!sessionResult?.user) {
+    return null;
+  }
+
+  const { user } = sessionResult;
+  const displayName =
+    (typeof user.displayName === "string" && user.displayName.trim()) ||
+    (typeof user.name === "string" && user.name.trim()) ||
+    user.email;
+  const plan: Plan = user.plan === "pro" ? "pro" : "free";
+
+  return {
+    id: user.id,
+    email: user.email,
+    displayName,
+    image: user.image ?? null,
+    plan,
+  };
+}

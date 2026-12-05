@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  USER_ADDITIONAL_FIELDS,
+  buildSocialProviders,
+  resolveInitialDisplayName,
+} from "../auth";
+import { getServerSession } from "../session";
+import { GET, POST } from "../../app/api/auth/[...all]/route";
+
+describe("Better Auth configuration & graceful unconfigured fallback", () => {
+  const originalDatabaseUrl = process.env.DATABASE_URL;
+
+  beforeEach(() => {
+    delete process.env.DATABASE_URL;
+  });
+
+  afterEach(() => {
+    if (originalDatabaseUrl === undefined) {
+      delete process.env.DATABASE_URL;
+    } else {
+      process.env.DATABASE_URL = originalDatabaseUrl;
+    }
+  });
+
+  it("returns an empty socialProviders object without throwing when env is empty", () => {
+    expect(buildSocialProviders({})).toEqual({});
+  });
+
+  it("enables only github when only GitHub credentials are configured", () => {
+    const providers = buildSocialProviders({
+      GITHUB_CLIENT_ID: "gh-id",
+      GITHUB_CLIENT_SECRET: "gh-secret",
+    });
+
+    expect(providers).toEqual({
+      github: {
+        clientId: "gh-id",
+        clientSecret: "gh-secret",
+      },
+    });
+    expect("google" in providers).toBe(false);
+  });
+
+  it("enables only google when only Google credentials are configured", () => {
+    const providers = buildSocialProviders({
+      GOOGLE_CLIENT_ID: "google-id",
+      GOOGLE_CLIENT_SECRET: "google-secret",
+    });
+
+    expect(providers).toEqual({
+      google: {
+        clientId: "google-id",
+        clientSecret: "google-secret",
+      },
+    });
+    expect("github" in providers).toBe(false);
+  });
+
+  it("enables both github and google when both sets of credentials are provided", () => {
+    const providers = buildSocialProviders({
+      GITHUB_CLIENT_ID: "  gh-id  ",
+      GITHUB_CLIENT_SECRET: " gh-secret ",
+      GOOGLE_CLIENT_ID: "google-id",
+      GOOGLE_CLIENT_SECRET: "google-secret",
+    });
+
+    expect(providers).toEqual({
+      github: {
+        clientId: "gh-id",
+        clientSecret: "gh-secret",
+      },
+      google: {
+        clientId: "google-id",
+        clientSecret: "google-secret",
+      },
+    });
+  });
+
+  it("ignores partial or whitespace-only provider credentials", () => {
+    expect(
+      buildSocialProviders({
+        GITHUB_CLIENT_ID: "gh-id-only",
+        GOOGLE_CLIENT_ID: "google-id",
+        GOOGLE_CLIENT_SECRET: "   ",
+      }),
+    ).toEqual({});
+
+    expect(
+      buildSocialProviders({
+        GITHUB_CLIENT_SECRET: "gh-secret-only",
+        GOOGLE_CLIENT_ID: "",
+        GOOGLE_CLIENT_SECRET: "google-secret",
+      }),
+    ).toEqual({});
+  });
+
+  it("configures plan additionalField with input: false and defaultValue 'free'", () => {
+    expect(USER_ADDITIONAL_FIELDS.plan).toMatchObject({
+      type: "string",
+      defaultValue: "free",
+      input: false,
+    });
+    expect(USER_ADDITIONAL_FIELDS.displayName).toMatchObject({
+      type: "string",
+    });
+  });
+
+  it("derives safe initial display names from OAuth name or email fallback", () => {
+    expect(resolveInitialDisplayName("Ada Lovelace", "ada@example.com")).toBe(
+      "Ada Lovelace",
+    );
+    expect(resolveInitialDisplayName("", "swift_typer@example.com")).toBe(
+      "swift_typer",
+    );
+    expect(resolveInitialDisplayName("!!!", "!@example.com")).toBe("Player");
+    expect(
+      resolveInitialDisplayName(
+        "VeryLongOAuthDisplayNameThatExceedsTwentyChars",
+        "long@example.com",
+      ).length,
+    ).toBeLessThanOrEqual(20);
+  });
+
+  it("getServerSession returns null cleanly when DATABASE_URL is unset", async () => {
+    await expect(getServerSession()).resolves.toBeNull();
+    await expect(getServerSession(new Headers())).resolves.toBeNull();
+  });
+
+  it("auth route handler returns 503 AUTH_NOT_CONFIGURED when DATABASE_URL is unset", async () => {
+    const getRes = await GET(
+      new Request("http://localhost:3000/api/auth/get-session"),
+    );
+    expect(getRes.status).toBe(503);
+    await expect(getRes.json()).resolves.toEqual({
+      error: "AUTH_NOT_CONFIGURED",
+    });
+
+    const postRes = await POST(
+      new Request("http://localhost:3000/api/auth/sign-out", {
+        method: "POST",
+      }),
+    );
+    expect(postRes.status).toBe(503);
+    await expect(postRes.json()).resolves.toEqual({
+      error: "AUTH_NOT_CONFIGURED",
+    });
+  });
+});
