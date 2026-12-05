@@ -29,6 +29,7 @@ export const USER_ADDITIONAL_FIELDS = {
   displayName: {
     type: "string",
     required: false,
+    input: false,
   },
   plan: {
     type: "string",

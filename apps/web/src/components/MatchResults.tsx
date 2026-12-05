@@ -258,8 +258,7 @@ export function MatchResults({
           role="note"
           className="rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs text-[var(--muted)]"
         >
-          Sign in to save your Personal Best to the Global Leaderboard —
-          launching in Phase 2
+          Sign in to save your Personal Best to the Global Leaderboard
         </div>
       )}
 

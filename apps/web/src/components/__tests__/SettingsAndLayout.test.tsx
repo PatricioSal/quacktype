@@ -1,11 +1,24 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUILT_IN_LAYOUT_PRESETS, THEMES, type ThemeId } from "@typing-game/shared";
+import {
+  BUILT_IN_LAYOUT_PRESETS,
+  DEFAULT_VISUAL_SETTINGS,
+  THEMES,
+  type ThemeId,
+} from "@typing-game/shared";
 import { PreferencesProvider } from "../PreferencesProvider";
 import { VisualSettingsPanel } from "../VisualSettingsPanel";
 import { LayoutCustomizer } from "../LayoutCustomizer";
 import { AppNav } from "../AppNav";
 import { STORAGE_KEYS } from "../../lib/storage";
+import * as authClientModule from "../../lib/auth-client";
 import * as soundLib from "../../lib/sound";
 
 vi.mock("next/navigation", () => ({
@@ -329,5 +342,129 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
         name: /narrow/i,
       }),
     ).toBeDisabled();
+  });
+
+  it('persists custom layout via PUT /api/preferences for signed-in Pro users without opening the "Pro Layout — Coming Soon" modal', async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-pro-layout",
+        email: "pro@example.com",
+        displayName: "ProTyper",
+        image: null,
+        plan: "pro",
+      },
+      isPending: false,
+    });
+
+    const putPayloads: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/preferences" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "ProTyper",
+            plan: "pro",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url === "/api/preferences" && method === "PUT") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        putPayloads.push(parsed);
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "ProTyper",
+            plan: "pro",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    renderSettingsShell();
+
+    // Wait for initial GET /api/preferences hydration
+    await waitFor(() => {
+      expect(
+        within(
+          screen.getByRole("group", { name: /race track position/i }),
+        ).getByRole("button", { name: /^right$/i }),
+      ).toBeEnabled();
+    });
+
+    // Customize modular layout controls directly as a Pro user
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: /race track position/i }),
+      ).getByRole("button", { name: /^right$/i }),
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: /typing box width/i }),
+      ).getByRole("button", { name: /narrow/i }),
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: /hud density/i }),
+      ).getByRole("button", { name: /detailed/i }),
+    );
+
+    // Click "Save Custom Layout" -> persists to PUT /api/preferences, never opens Free upgrade modal
+    fireEvent.click(
+      screen.getByRole("button", { name: /save custom layout/i }),
+    );
+
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(1);
+    });
+
+    expect(
+      screen.queryByRole("dialog", { name: /pro layout — coming soon/i }),
+    ).not.toBeInTheDocument();
+
+    expect(putPayloads[0]).toEqual({
+      activeLayout: {
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        presetId: "custom",
+        raceTrackPosition: "right",
+        typingBoxWidth: "narrow",
+        hudDensity: "detailed",
+      },
+    });
+
+    const statusNotice = await screen.findByTestId("custom-layout-save-status");
+    expect(statusNotice).toHaveAttribute("role", "status");
+    expect(statusNotice).toHaveTextContent(/custom layout saved/i);
+
+    // Local storage and saved layout state reflect the persisted custom layout
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      {
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        presetId: "custom",
+        raceTrackPosition: "right",
+        typingBoxWidth: "narrow",
+        hudDensity: "detailed",
+      },
+    );
+    expect(screen.queryByRole("button", { name: /exit preview/i })).not.toBeInTheDocument();
   });
 });

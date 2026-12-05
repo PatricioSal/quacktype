@@ -94,7 +94,7 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
     ).toEqual({});
   });
 
-  it("configures plan additionalField with input: false and defaultValue 'free'", () => {
+  it("configures plan and displayName additionalFields with input: false", () => {
     expect(USER_ADDITIONAL_FIELDS.plan).toMatchObject({
       type: "string",
       defaultValue: "free",
@@ -102,6 +102,7 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
     });
     expect(USER_ADDITIONAL_FIELDS.displayName).toMatchObject({
       type: "string",
+      input: false,
     });
   });
 

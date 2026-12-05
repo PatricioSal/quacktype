@@ -45,10 +45,10 @@ export type SinglePlayerStartResponse = z.infer<
 
 export const SinglePlayerFinishRequestSchema = z.object({
   token: z.string().min(1),
-  correctChars: z.number().int().nonnegative(),
-  totalTypedChars: z.number().int().nonnegative(),
-  correctKeystrokes: z.number().int().nonnegative(),
-  totalKeystrokes: z.number().int().nonnegative(),
+  correctChars: z.number().int().nonnegative().max(50_000),
+  totalTypedChars: z.number().int().nonnegative().max(50_000),
+  correctKeystrokes: z.number().int().nonnegative().max(50_000),
+  totalKeystrokes: z.number().int().nonnegative().max(50_000),
   clientDurationMs: z.number().int().nonnegative(),
   telemetrySummary: TelemetrySummarySchema.optional(),
 });

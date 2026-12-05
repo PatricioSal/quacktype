@@ -64,8 +64,9 @@ describe("MatchResults", () => {
     expect(panel).toHaveTextContent("keyboard");
 
     expect(panel).toHaveTextContent(
-      /Sign in to save your Personal Best to the Global Leaderboard — launching in Phase 2/i,
+      /Sign in to save your Personal Best to the Global Leaderboard/i,
     );
+    expect(panel).not.toHaveTextContent(/launching in Phase 2/i);
     expect(panel).toHaveTextContent(/ranked eligible/i);
     expect(panel).not.toHaveTextContent(/unranked/i);
   });

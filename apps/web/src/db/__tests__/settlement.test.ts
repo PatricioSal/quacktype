@@ -532,6 +532,77 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
     expect(stats?.gamesPlayed).toBe(30);
   });
 
+  it("serializes concurrent overlapping settlements at 25 rows so recent_matches stays strictly 25", async () => {
+    const baseTime = new Date("2026-12-05T13:00:00.000Z").getTime();
+
+    // Seed user-1 to the exact 25-row retention cap
+    for (let i = 1; i <= MAX_RECENT_MATCHES_PER_USER; i += 1) {
+      await settleMatchResult(db, {
+        matchId: `seed-${String(i).padStart(2, "0")}`,
+        userId: "user-1",
+        mode: "single",
+        roomType: "solo",
+        difficulty: "easy",
+        isRanked: true,
+        wpmTenths: 800 + i,
+        grossWpmTenths: 820 + i,
+        accuracyBps: 9700,
+        durationMs: 20_000,
+        wordsTyped: 30,
+        achievedAt: new Date(baseTime + i * 1_000),
+      });
+    }
+
+    const beforeMatches = await db
+      .select()
+      .from(recentMatches)
+      .where(eq(recentMatches.userId, "user-1"));
+    expect(beforeMatches).toHaveLength(MAX_RECENT_MATCHES_PER_USER);
+
+    // Launch 5 overlapping/concurrent settlements simultaneously
+    const concurrentResults = await Promise.all(
+      [26, 27, 28, 29, 30].map((idx) =>
+        settleMatchResult(db, {
+          matchId: `concurrent-${idx}`,
+          userId: "user-1",
+          mode: "single",
+          roomType: "solo",
+          difficulty: "easy",
+          isRanked: true,
+          wpmTenths: 900 + idx,
+          grossWpmTenths: 920 + idx,
+          accuracyBps: 9800,
+          durationMs: 18_000,
+          wordsTyped: 30,
+          achievedAt: new Date(baseTime + idx * 1_000),
+        }),
+      ),
+    );
+
+    expect(concurrentResults.every((r) => !r.alreadySettled)).toBe(true);
+
+    const afterMatches = await db
+      .select()
+      .from(recentMatches)
+      .where(eq(recentMatches.userId, "user-1"));
+    expect(afterMatches).toHaveLength(MAX_RECENT_MATCHES_PER_USER);
+    expect(afterMatches).toHaveLength(25);
+
+    const retainedIds = new Set(afterMatches.map((m) => m.id));
+    for (const idx of [26, 27, 28, 29, 30]) {
+      expect(retainedIds.has(`concurrent-${idx}`)).toBe(true);
+    }
+    for (let i = 1; i <= 5; i += 1) {
+      expect(retainedIds.has(`seed-${String(i).padStart(2, "0")}`)).toBe(false);
+    }
+
+    const [stats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-1"));
+    expect(stats?.gamesPlayed).toBe(30);
+  });
+
   it("getLeaderboard orders by best_wpm_tenths DESC, achieved_at ASC and computes rank/entry even outside limit", async () => {
     await seedUser(db, { id: "user-2", displayName: "Bob" });
     await seedUser(db, { id: "user-3", displayName: "Cara" });

@@ -212,6 +212,44 @@ describe("LeaderboardView", () => {
     expect(
       screen.queryByText(/sign in with github or google/i),
     ).not.toBeInTheDocument();
+
+    // Switching filters hides the stale Easy rank banner while Hard is loading
+    let resolveHard: ((res: Response) => void) | undefined;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveHard = resolve;
+        }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^hard$/i }));
+    expect(
+      screen.queryByTestId("current-user-rank-banner"),
+    ).not.toBeInTheDocument();
+
+    resolveHard?.(
+      mockFetchJson(
+        makeLeaderboardResponse({
+          difficulty: "hard",
+          mode: "single",
+          totalPlayers: 50,
+          currentUserRank: 7,
+          currentUserEntry: {
+            rank: 7,
+            userId: "u-me",
+            displayName: "MeTypist",
+            image: null,
+            bestWpmTenths: 882,
+            accuracyBps: 9650,
+            achievedAt: "2026-12-05T13:30:00.000Z",
+          },
+        }),
+      ),
+    );
+
+    const updatedBanner = await screen.findByTestId("current-user-rank-banner");
+    expect(updatedBanner).toHaveTextContent(/your rank:\s*#7 of 50/i);
+    expect(updatedBanner).toHaveTextContent(/hard · solo/i);
   });
 
   it("displays clean empty state with Solo Arena link when entries is empty", async () => {

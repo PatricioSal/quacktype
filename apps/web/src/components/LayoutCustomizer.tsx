@@ -372,10 +372,16 @@ export function LayoutCustomizer() {
     updatePreviewLayout,
     cancelProPreview,
     selectFreePreset,
+    saveCustomLayout,
     plan,
   } = usePreferences();
 
   const [isProModalOpen, setIsProModalOpen] = useState(false);
+  const [isSavingCustomLayout, setIsSavingCustomLayout] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{
+    type: "saved" | "error";
+    message: string;
+  } | null>(null);
   const saveButtonRef = useRef<HTMLButtonElement | null>(null);
   const keepPreviewingRef = useRef<HTMLButtonElement | null>(null);
 
@@ -406,17 +412,45 @@ export function LayoutCustomizer() {
     };
   }, [isProModalOpen, closeModal]);
 
-  const handleSaveCustomLayout = () => {
+  const handleSaveCustomLayout = async () => {
     if (plan !== "pro") {
       setIsProModalOpen(true);
       return;
     }
-    // Phase 2 Pro tier persistence will hook in here.
+
+    setIsSavingCustomLayout(true);
+    setSaveStatus(null);
+    const result = await saveCustomLayout(activeLayout);
+    setIsSavingCustomLayout(false);
+
+    if (result.ok) {
+      setSaveStatus({ type: "saved", message: "Custom layout saved." });
+    } else {
+      setSaveStatus({
+        type: "error",
+        message: result.error ?? "Could not save custom layout.",
+      });
+    }
+  };
+
+  const handleUpdatePreviewLayout = (patch: Partial<LayoutConfig>) => {
+    setSaveStatus(null);
+    updatePreviewLayout(patch);
+  };
+
+  const handleSelectFreePreset = (presetId: "minimal" | "arena") => {
+    setSaveStatus(null);
+    selectFreePreset(presetId);
+  };
+
+  const handleCancelProPreview = () => {
+    setSaveStatus(null);
+    cancelProPreview();
   };
 
   const handleExitPreviewFromModal = () => {
     setIsProModalOpen(false);
-    cancelProPreview();
+    handleCancelProPreview();
   };
 
   return (
@@ -444,7 +478,29 @@ export function LayoutCustomizer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!isPreviewingPro ? (
+          {plan === "pro" ? (
+            <>
+              <button
+                ref={saveButtonRef}
+                type="button"
+                disabled={isSavingCustomLayout}
+                onClick={() => void handleSaveCustomLayout()}
+                className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSavingCustomLayout ? "Saving…" : "Save Custom Layout"}
+              </button>
+              {isPreviewingPro ? (
+                <button
+                  type="button"
+                  disabled={isSavingCustomLayout}
+                  onClick={handleCancelProPreview}
+                  className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Exit Preview
+                </button>
+              ) : null}
+            </>
+          ) : !isPreviewingPro ? (
             <button
               type="button"
               onClick={startProPreview}
@@ -457,14 +513,14 @@ export function LayoutCustomizer() {
               <button
                 ref={saveButtonRef}
                 type="button"
-                onClick={handleSaveCustomLayout}
+                onClick={() => void handleSaveCustomLayout()}
                 className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Save Custom Layout
               </button>
               <button
                 type="button"
-                onClick={cancelProPreview}
+                onClick={handleCancelProPreview}
                 className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Exit Preview
@@ -474,7 +530,21 @@ export function LayoutCustomizer() {
         </div>
       </div>
 
-      {isPreviewingPro ? (
+      {saveStatus ? (
+        <div
+          role={saveStatus.type === "error" ? "alert" : "status"}
+          data-testid="custom-layout-save-status"
+          className={
+            saveStatus.type === "error"
+              ? "mt-4 rounded-lg border border-[var(--error)]/40 bg-[var(--error)]/10 px-4 py-2.5 text-xs font-medium text-[var(--error)]"
+              : "mt-4 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs font-medium text-[var(--accent)]"
+          }
+        >
+          {saveStatus.message}
+        </div>
+      ) : null}
+
+      {isPreviewingPro && plan !== "pro" ? (
         <div
           role="status"
           className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs text-[var(--text)]"
@@ -513,7 +583,7 @@ export function LayoutCustomizer() {
                 key={preset.id}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={() => selectFreePreset(preset.id)}
+                onClick={() => handleSelectFreePreset(preset.id)}
                 className={`flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   isSelected
                     ? "border-[var(--accent)] bg-[var(--surface-alt)]"
@@ -548,6 +618,10 @@ export function LayoutCustomizer() {
               <span className="text-[11px] text-[var(--muted)]">
                 Click &ldquo;Preview Pro Layout&rdquo; to unlock
               </span>
+            ) : plan === "pro" ? (
+              <span className="text-[11px] font-medium text-[var(--accent)]">
+                Pro Controls Unlocked
+              </span>
             ) : (
               <span className="text-[11px] font-medium text-[var(--accent)]">
                 Interactive Sandbox Unlocked
@@ -562,7 +636,7 @@ export function LayoutCustomizer() {
               value={activeLayout.raceTrackPosition}
               disabled={!canEditCustom}
               onChange={(raceTrackPosition) =>
-                updatePreviewLayout({ raceTrackPosition })
+                handleUpdatePreviewLayout({ raceTrackPosition })
               }
             />
 
@@ -572,7 +646,7 @@ export function LayoutCustomizer() {
               value={activeLayout.typingBoxWidth}
               disabled={!canEditCustom}
               onChange={(typingBoxWidth) =>
-                updatePreviewLayout({ typingBoxWidth })
+                handleUpdatePreviewLayout({ typingBoxWidth })
               }
             />
 
@@ -582,7 +656,7 @@ export function LayoutCustomizer() {
               value={activeLayout.sparklinePosition}
               disabled={!canEditCustom}
               onChange={(sparklinePosition) =>
-                updatePreviewLayout({ sparklinePosition })
+                handleUpdatePreviewLayout({ sparklinePosition })
               }
             />
 
@@ -592,7 +666,7 @@ export function LayoutCustomizer() {
               value={activeLayout.rivalDisplay}
               disabled={!canEditCustom}
               onChange={(rivalDisplay) =>
-                updatePreviewLayout({ rivalDisplay })
+                handleUpdatePreviewLayout({ rivalDisplay })
               }
             />
 
@@ -601,7 +675,9 @@ export function LayoutCustomizer() {
               options={HUD_DENSITY_OPTIONS}
               value={activeLayout.hudDensity}
               disabled={!canEditCustom}
-              onChange={(hudDensity) => updatePreviewLayout({ hudDensity })}
+              onChange={(hudDensity) =>
+                handleUpdatePreviewLayout({ hudDensity })
+              }
             />
           </div>
         </div>

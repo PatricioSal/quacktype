@@ -230,7 +230,12 @@ export function LeaderboardView() {
         </div>
       </div>
 
-      {data && data.currentUserRank !== null ? (
+      {!isLoading &&
+      !error &&
+      data &&
+      data.difficulty === difficulty &&
+      data.mode === mode &&
+      data.currentUserRank !== null ? (
         <div
           role="status"
           data-testid="current-user-rank-banner"

@@ -89,6 +89,13 @@ export async function settleMatchResult(
   const winIncrement = isMultiplayerWin ? 1 : 0;
 
   return db.transaction(async (tx) => {
+    // 0. Serialize concurrent settlements for the same user under READ COMMITTED
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, input.userId))
+      .for("update");
+
     // 1. Atomic idempotency check + insert into rolling recent_matches
     const insertedMatches = await tx
       .insert(recentMatches)
@@ -123,24 +130,7 @@ export async function settleMatchResult(
       };
     }
 
-    // 2. Prune recent_matches to keep at most 25 newest rows for this user
-    const newestIdsSubquery = tx
-      .select({ id: recentMatches.id })
-      .from(recentMatches)
-      .where(eq(recentMatches.userId, input.userId))
-      .orderBy(desc(recentMatches.createdAt), desc(recentMatches.id))
-      .limit(MAX_RECENT_MATCHES_PER_USER);
-
-    await tx
-      .delete(recentMatches)
-      .where(
-        and(
-          eq(recentMatches.userId, input.userId),
-          notInArray(recentMatches.id, newestIdsSubquery),
-        ),
-      );
-
-    // 3. Upsert constant-size user_stats lifetime rollup with incremental running average
+    // 2. Upsert constant-size user_stats lifetime rollup with incremental running average
     await tx
       .insert(userStats)
       .values({
@@ -161,6 +151,23 @@ export async function settleMatchResult(
           updatedAt: achievedAt,
         },
       });
+
+    // 3. Prune recent_matches to keep at most 25 newest rows for this user
+    const newestIdsSubquery = tx
+      .select({ id: recentMatches.id })
+      .from(recentMatches)
+      .where(eq(recentMatches.userId, input.userId))
+      .orderBy(desc(recentMatches.createdAt), desc(recentMatches.id))
+      .limit(MAX_RECENT_MATCHES_PER_USER);
+
+    await tx
+      .delete(recentMatches)
+      .where(
+        and(
+          eq(recentMatches.userId, input.userId),
+          notInArray(recentMatches.id, newestIdsSubquery),
+        ),
+      );
 
     // 4. Atomically upsert Personal Best ONLY when ranked & unflagged, and ONLY if strictly faster
     let isNewPersonalBest = false;

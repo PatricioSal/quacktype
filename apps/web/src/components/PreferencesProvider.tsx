@@ -47,6 +47,9 @@ export interface PreferencesContextValue {
   updatePreviewLayout: (patch: Partial<LayoutConfig>) => void;
   cancelProPreview: () => void;
   selectFreePreset: (presetId: "minimal" | "arena") => void;
+  saveCustomLayout: (
+    layoutToSave: LayoutConfig,
+  ) => Promise<{ ok: boolean; error?: string }>;
   plan: Plan;
 }
 
@@ -245,6 +248,60 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [syncPreferencesToServer],
   );
 
+  const saveCustomLayout = useCallback(
+    async (
+      layoutToSave: LayoutConfig,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const normalized = LayoutConfigSchema.parse({
+        ...layoutToSave,
+        presetId: "custom",
+      });
+
+      if (!userIdRef.current || typeof fetch !== "function") {
+        return {
+          ok: false,
+          error: "Sign in with a Pro account to save custom layouts.",
+        };
+      }
+
+      try {
+        const response = await fetch("/api/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ activeLayout: normalized }),
+        });
+
+        if (!response.ok) {
+          let message = "Could not save custom layout.";
+          try {
+            const errBody = (await response.json()) as { error?: unknown };
+            if (typeof errBody?.error === "string" && errBody.error.trim()) {
+              message = errBody.error;
+            }
+          } catch {
+            // Fall back to default message if response body is not JSON.
+          }
+          return { ok: false, error: message };
+        }
+
+        mutationVersionRef.current += 1;
+        layoutRef.current = normalized;
+        previewLayoutRef.current = null;
+        setLayout(normalized);
+        setPreviewLayout(null);
+        saveLayoutConfig(normalized);
+
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: "Could not save custom layout.",
+        };
+      }
+    },
+    [],
+  );
+
   const isPreviewingPro = previewLayout !== null;
   const activeLayout = previewLayout ?? layout;
 
@@ -262,6 +319,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       updatePreviewLayout,
       cancelProPreview,
       selectFreePreset,
+      saveCustomLayout,
       plan,
     }),
     [
@@ -277,6 +335,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       updatePreviewLayout,
       cancelProPreview,
       selectFreePreset,
+      saveCustomLayout,
       plan,
     ],
   );

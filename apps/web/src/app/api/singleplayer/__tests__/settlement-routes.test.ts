@@ -462,8 +462,8 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
         token: startRes.body.token,
         correctChars: prompt.text.length,
         totalTypedChars: prompt.text.length,
-        correctKeystrokes: 96,
-        totalKeystrokes: 100,
+        correctKeystrokes: 192,
+        totalKeystrokes: 200,
         clientDurationMs: 25_000,
         telemetrySummary: {
           meanIkiMs: 130,
@@ -531,8 +531,8 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
         token: startRes2.body.token,
         correctChars: prompt2.text.length,
         totalTypedChars: prompt2.text.length,
-        correctKeystrokes: 98,
-        totalKeystrokes: 100,
+        correctKeystrokes: 196,
+        totalKeystrokes: 200,
         clientDurationMs: 45_000,
       },
       {
@@ -568,8 +568,8 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
         token: startRes.body.token,
         correctChars: Math.floor(prompt.text.length * 0.8),
         totalTypedChars: prompt.text.length,
-        correctKeystrokes: 80,
-        totalKeystrokes: 100,
+        correctKeystrokes: 240,
+        totalKeystrokes: 300,
         clientDurationMs: 30_000,
       },
       {
@@ -663,5 +663,108 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
       .from(leaderboardEntries)
       .where(eq(leaderboardEntries.userId, alice.id));
     expect(entries).toHaveLength(0);
+  });
+
+  it("rejects partial sprints, all-zero payloads, and int32-overflowing character counts", async () => {
+    const startHard = await handleSinglePlayerStart(
+      { difficulty: "hard" },
+      { session: alice, signingSecret: TEST_SECRET, nowMs: BASE_NOW_MS },
+    );
+    if (startHard.status !== 200) throw new Error("Expected 200");
+
+    const hardPrompt = generatePrompt("hard", startHard.body.promptSeed);
+
+    // (a) 10-char partial submission on a Hard prompt -> 400 INCOMPLETE_SPRINT
+    const partialRes = await handleSinglePlayerFinish(
+      {
+        token: startHard.body.token,
+        correctChars: 10,
+        totalTypedChars: 10,
+        correctKeystrokes: 10,
+        totalKeystrokes: 10,
+        clientDurationMs: 500,
+      },
+      {
+        db,
+        session: alice,
+        signingSecret: TEST_SECRET,
+        nowMs: BASE_NOW_MS + 600,
+      },
+    );
+    expect(partialRes).toEqual({
+      status: 400,
+      body: { error: "INCOMPLETE_SPRINT" },
+    });
+
+    // (b) All-zero submission -> 400 INCOMPLETE_SPRINT
+    const zeroRes = await handleSinglePlayerFinish(
+      {
+        token: startHard.body.token,
+        correctChars: 0,
+        totalTypedChars: 0,
+        correctKeystrokes: 0,
+        totalKeystrokes: 0,
+        clientDurationMs: 500,
+      },
+      {
+        db,
+        session: alice,
+        signingSecret: TEST_SECRET,
+        nowMs: BASE_NOW_MS + 600,
+      },
+    );
+    expect(zeroRes).toEqual({
+      status: 400,
+      body: { error: "INCOMPLETE_SPRINT" },
+    });
+
+    // (c) Huge totalTypedChars: 100_000_000 -> 400 INVALID_REQUEST (capped before scoring/Postgres)
+    const hugeRes = await handleSinglePlayerFinish(
+      {
+        token: startHard.body.token,
+        correctChars: hardPrompt.text.length,
+        totalTypedChars: 100_000_000,
+        correctKeystrokes: hardPrompt.text.length,
+        totalKeystrokes: 100_000_000,
+        clientDurationMs: 500,
+      },
+      {
+        db,
+        session: alice,
+        signingSecret: TEST_SECRET,
+        nowMs: BASE_NOW_MS + 600,
+      },
+    );
+    expect(hugeRes).toEqual({
+      status: 400,
+      body: { error: "INVALID_REQUEST" },
+    });
+
+    // (d) Over-inflated totalTypedChars > prompt.text.length * 10 (within 50_000 cap) -> 400 INVALID_CHAR_COUNT
+    const inflatedRes = await handleSinglePlayerFinish(
+      {
+        token: startHard.body.token,
+        correctChars: hardPrompt.text.length,
+        totalTypedChars: hardPrompt.text.length * 10 + 1,
+        correctKeystrokes: hardPrompt.text.length,
+        totalKeystrokes: hardPrompt.text.length * 10 + 1,
+        clientDurationMs: 20_000,
+      },
+      {
+        db,
+        session: alice,
+        signingSecret: TEST_SECRET,
+        nowMs: BASE_NOW_MS + 20_100,
+      },
+    );
+    expect(inflatedRes).toEqual({
+      status: 400,
+      body: { error: "INVALID_CHAR_COUNT" },
+    });
+
+    // Confirm none of the rejected payloads wrote to the database
+    expect(await db.select().from(recentMatches)).toHaveLength(0);
+    expect(await db.select().from(leaderboardEntries)).toHaveLength(0);
+    expect(await db.select().from(userStats)).toHaveLength(0);
   });
 });

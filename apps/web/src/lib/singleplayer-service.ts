@@ -169,9 +169,19 @@ export async function handleSinglePlayerFinish(
     tokenPayload.difficulty,
     tokenPayload.promptSeed,
   );
+  const minRequiredChars = Math.max(1, 2 * prompt.words.length - 1);
+  if (
+    body.totalTypedChars < minRequiredChars ||
+    body.totalKeystrokes < minRequiredChars
+  ) {
+    return { status: 400, body: { error: "INCOMPLETE_SPRINT" } };
+  }
+
   if (
     body.correctChars > prompt.text.length ||
-    body.correctChars > body.totalTypedChars
+    body.correctChars > body.totalTypedChars ||
+    body.totalTypedChars > prompt.text.length * 10 ||
+    body.totalKeystrokes > prompt.text.length * 10
   ) {
     return { status: 400, body: { error: "INVALID_CHAR_COUNT" } };
   }
