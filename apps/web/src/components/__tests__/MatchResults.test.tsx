@@ -179,4 +179,91 @@ describe("MatchResults", () => {
     fireEvent.click(screen.getByRole("button", { name: /^hard$/i }));
     expect(onChangeDifficulty).toHaveBeenCalledWith("hard");
   });
+
+  it("renders signed-in settlement statuses instead of the guest sign-in CTA", () => {
+    const { rerender } = render(
+      <MatchResults
+        summary={makeSummary()}
+        settlement={{ status: "saving" }}
+        onRestart={vi.fn()}
+        onChangeDifficulty={vi.fn()}
+      />,
+    );
+
+    const statusEl = () => screen.getByTestId("settlement-status");
+    expect(statusEl()).toHaveTextContent(/saving sprint/i);
+    expect(screen.getByTestId("sprint-summary")).not.toHaveTextContent(
+      /Sign in to save your Personal Best/i,
+    );
+
+    rerender(
+      <MatchResults
+        summary={makeSummary()}
+        settlement={{
+          status: "saved",
+          isNewPersonalBest: true,
+          isRanked: true,
+          flagged: false,
+        }}
+        onRestart={vi.fn()}
+        onChangeDifficulty={vi.fn()}
+      />,
+    );
+    expect(statusEl()).toHaveTextContent("New Personal Best!");
+
+    rerender(
+      <MatchResults
+        summary={makeSummary()}
+        settlement={{
+          status: "saved",
+          isNewPersonalBest: false,
+          isRanked: true,
+          flagged: false,
+        }}
+        onRestart={vi.fn()}
+        onChangeDifficulty={vi.fn()}
+      />,
+    );
+    expect(statusEl()).toHaveTextContent("Saved to Profile");
+
+    rerender(
+      <MatchResults
+        summary={makeSummary()}
+        settlement={{
+          status: "saved",
+          isNewPersonalBest: false,
+          isRanked: false,
+          flagged: false,
+        }}
+        onRestart={vi.fn()}
+        onChangeDifficulty={vi.fn()}
+      />,
+    );
+    expect(statusEl()).toHaveTextContent("Unranked — saved to history");
+
+    rerender(
+      <MatchResults
+        summary={makeSummary()}
+        settlement={{
+          status: "saved",
+          isNewPersonalBest: false,
+          isRanked: false,
+          flagged: true,
+        }}
+        onRestart={vi.fn()}
+        onChangeDifficulty={vi.fn()}
+      />,
+    );
+    expect(statusEl()).toHaveTextContent("Unranked — saved to history");
+
+    rerender(
+      <MatchResults
+        summary={makeSummary()}
+        settlement={{ status: "error" }}
+        onRestart={vi.fn()}
+        onChangeDifficulty={vi.fn()}
+      />,
+    );
+    expect(statusEl()).toHaveTextContent(/could not save sprint/i);
+  });
 });

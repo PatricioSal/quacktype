@@ -1,9 +1,10 @@
-import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generatePrompt, type CompletedSprint } from "@typing-game/shared";
 import { PreferencesProvider, usePreferences } from "../PreferencesProvider";
 import { TypingArena } from "../TypingArena";
+import * as authClientModule from "../../lib/auth-client";
 import * as soundModule from "../../lib/sound";
 
 function PreferenceControlsHarness() {
@@ -529,5 +530,126 @@ describe("TypingArena", () => {
     const summary = screen.getByTestId("sprint-summary");
     expect(summary).toHaveTextContent(/unranked \(implausible speed\)/i);
     expect(summary).not.toHaveTextContent(/< 85% accuracy/i);
+  });
+
+  it("makes ZERO fetch calls for guest users across mount, completion, restart, and difficulty switch", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const seed = 9191;
+    const expectedPrompt = generatePrompt("easy", seed);
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={seed} />
+      </PreferencesProvider>,
+    );
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+    for (let i = 0; i < expectedPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: expectedPrompt.text[i]! });
+    }
+
+    expect(screen.getByTestId("sprint-summary")).toHaveTextContent(
+      /Sign in to save your Personal Best/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /next sprint/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^medium$/i }));
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("fetches /api/singleplayer/start and POSTs /api/singleplayer/finish for signed-in users and shows settlement banner", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-signed-in",
+        email: "alice@example.com",
+        displayName: "Alice",
+        image: null,
+        plan: "free",
+      },
+      isPending: false,
+    });
+
+    const serverSeed = 543210;
+    const serverPrompt = generatePrompt("easy", serverSeed);
+    const sessionId = "11111111-1111-4111-8111-111111111111";
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "/api/singleplayer/start") {
+        return new Response(
+          JSON.stringify({
+            token: "signed-token-abc",
+            sessionId,
+            difficulty: "easy",
+            promptSeed: serverSeed,
+            issuedAt: Date.now(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/api/singleplayer/finish") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        expect(body.token).toBe("signed-token-abc");
+        expect(body.correctChars).toBe(serverPrompt.text.length);
+        expect(body.totalTypedChars).toBe(serverPrompt.text.length);
+        return new Response(
+          JSON.stringify({
+            settled: true,
+            alreadySettled: false,
+            matchId: sessionId,
+            isNewPersonalBest: true,
+            isRanked: true,
+            flagged: false,
+            flagReason: null,
+            wpmTenths: 950,
+            grossWpmTenths: 950,
+            accuracyBps: 10_000,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={12345} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+
+    // Wait for server-issued prompt words to mount
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/singleplayer/start",
+        expect.objectContaining({ method: "POST" }),
+      );
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(serverPrompt.text);
+    });
+
+    // Type the entire server-issued prompt cleanly
+    const input = screen.getByLabelText(/typing sprint input/i);
+    for (let i = 0; i < serverPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: serverPrompt.text[i]! });
+    }
+
+    await waitFor(() => {
+      expect(screen.getByTestId("settlement-status")).toHaveTextContent(
+        "New Personal Best!",
+      );
+    });
+
+    expect(screen.getByTestId("sprint-summary")).not.toHaveTextContent(
+      /Sign in to save your Personal Best/i,
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/singleplayer/finish",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

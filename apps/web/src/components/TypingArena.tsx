@@ -13,6 +13,8 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  SinglePlayerFinishResponseSchema,
+  SinglePlayerStartResponseSchema,
   applyKeystroke,
   buildCompletedSprint,
   buildWpmBuckets,
@@ -24,11 +26,13 @@ import {
   type Difficulty,
   type GeneratedPrompt,
   type LayoutConfig,
+  type SinglePlayerStartResponse,
   type TypingState,
 } from "@typing-game/shared";
 import { usePreferences } from "./PreferencesProvider";
 import { LiveHud } from "./LiveHud";
-import { MatchResults } from "./MatchResults";
+import { MatchResults, type MatchSettlementStatus } from "./MatchResults";
+import { useAuthSession } from "../lib/auth-client";
 import { playKeyClick } from "../lib/sound";
 
 export interface TypingArenaProps {
@@ -149,6 +153,7 @@ export function TypingArena({
 }: TypingArenaProps) {
   const { visual, activeLayout, isPreviewingPro, cancelProPreview } =
     usePreferences();
+  const { user } = useAuthSession();
 
   const [difficulty, setDifficulty] = useState<Difficulty>(initialDifficulty);
   const [prompt, setPrompt] = useState<GeneratedPrompt>(() =>
@@ -160,19 +165,129 @@ export function TypingArena({
   const [tickNowMs, setTickNowMs] = useState<number | null>(null);
   const [completedSprint, setCompletedSprint] =
     useState<CompletedSprint | null>(null);
+  const [settlement, setSettlement] = useState<
+    MatchSettlementStatus | undefined
+  >(undefined);
   const [isFocused, setIsFocused] = useState<boolean>(true);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const summaryRef = useRef<HTMLElement | null>(null);
   const typingStateRef = useRef<TypingState>(typingState);
+  const difficultyRef = useRef<Difficulty>(difficulty);
+  difficultyRef.current = difficulty;
+  const userRef = useRef(user);
+  userRef.current = user;
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const runIdRef = useRef<number>(0);
+  const signedSessionRef = useRef<SinglePlayerStartResponse | null>(null);
+  const sessionRequestGenRef = useRef<number>(0);
+  const startAbortRef = useRef<AbortController | null>(null);
+  const finishAbortRef = useRef<AbortController | null>(null);
 
   const clearActiveInterval = useCallback(() => {
     if (intervalRef.current !== null) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
+  }, []);
+
+  const requestSignedSession = useCallback((targetDifficulty: Difficulty) => {
+    const activeUser = userRef.current;
+    if (!activeUser) {
+      return;
+    }
+
+    startAbortRef.current?.abort();
+    const controller = new AbortController();
+    startAbortRef.current = controller;
+    sessionRequestGenRef.current += 1;
+    const gen = sessionRequestGenRef.current;
+    const expectedUserId = activeUser.id;
+
+    void (async () => {
+      try {
+        const response = await fetch("/api/singleplayer/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ difficulty: targetDifficulty }),
+          signal: controller.signal,
+        });
+
+        if (
+          gen !== sessionRequestGenRef.current ||
+          userRef.current?.id !== expectedUserId
+        ) {
+          return;
+        }
+
+        if (!response.ok) {
+          return;
+        }
+
+        const json: unknown = await response.json();
+        const parsed = SinglePlayerStartResponseSchema.safeParse(json);
+        if (
+          !parsed.success ||
+          gen !== sessionRequestGenRef.current ||
+          userRef.current?.id !== expectedUserId
+        ) {
+          return;
+        }
+
+        // Never overwrite an active or finished sprint if the user already started typing.
+        if (typingStateRef.current.status !== "idle") {
+          return;
+        }
+
+        signedSessionRef.current = parsed.data;
+        const serverPrompt = generatePrompt(
+          parsed.data.difficulty,
+          parsed.data.promptSeed,
+        );
+        const freshState = createTypingState(serverPrompt.text, "free_flow");
+        typingStateRef.current = freshState;
+
+        setDifficulty(parsed.data.difficulty);
+        setPrompt(serverPrompt);
+        setTypingState(freshState);
+        setTickNowMs(null);
+        setCompletedSprint(null);
+      } catch {
+        // Ignore aborts and transient network failures; user can still type locally.
+      }
+    })();
+  }, []);
+
+  const userId = user?.id ?? null;
+
+  // Request a server-issued signed sprint seed/token for authenticated users (zero fetch calls for guests).
+  useEffect(() => {
+    if (!userId) {
+      sessionRequestGenRef.current += 1;
+      startAbortRef.current?.abort();
+      startAbortRef.current = null;
+      finishAbortRef.current?.abort();
+      finishAbortRef.current = null;
+      signedSessionRef.current = null;
+      setSettlement(undefined);
+      return;
+    }
+
+    if (
+      typingStateRef.current.status === "idle" &&
+      signedSessionRef.current === null
+    ) {
+      requestSignedSession(difficultyRef.current);
+    }
+  }, [userId, requestSignedSession]);
+
+  // Abort any in-flight settlement requests on unmount.
+  useEffect(() => {
+    return () => {
+      sessionRequestGenRef.current += 1;
+      startAbortRef.current?.abort();
+      finishAbortRef.current?.abort();
+    };
   }, []);
 
   const syncInputCaretToSentinelEnd = useCallback(() => {
@@ -229,17 +344,29 @@ export function TypingArena({
     (nextDifficulty: Difficulty, nextPrompt: GeneratedPrompt) => {
       clearActiveInterval();
       runIdRef.current += 1;
+      sessionRequestGenRef.current += 1;
+      startAbortRef.current?.abort();
+      startAbortRef.current = null;
+      finishAbortRef.current?.abort();
+      finishAbortRef.current = null;
+      signedSessionRef.current = null;
 
       const freshState = createTypingState(nextPrompt.text, "free_flow");
       typingStateRef.current = freshState;
+      difficultyRef.current = nextDifficulty;
 
       setDifficulty(nextDifficulty);
       setPrompt(nextPrompt);
       setTypingState(freshState);
       setTickNowMs(null);
       setCompletedSprint(null);
+      setSettlement(undefined);
+
+      if (userRef.current !== null) {
+        requestSignedSession(nextDifficulty);
+      }
     },
-    [clearActiveInterval],
+    [clearActiveInterval, requestSignedSession],
   );
 
   const handleDifficultyChange = useCallback(
@@ -321,6 +448,79 @@ export function TypingArena({
         const result = buildCompletedSprint(next, difficulty, prompt.seed);
         setCompletedSprint(result);
         onComplete?.(result);
+
+        if (userRef.current !== null) {
+          const activeSession = signedSessionRef.current;
+          signedSessionRef.current = null;
+
+          if (
+            !activeSession ||
+            activeSession.difficulty !== difficulty ||
+            activeSession.promptSeed !== prompt.seed
+          ) {
+            setSettlement({ status: "error" });
+          } else {
+            const finishRunId = runIdRef.current;
+            finishAbortRef.current?.abort();
+            const controller = new AbortController();
+            finishAbortRef.current = controller;
+
+            setSettlement({ status: "saving" });
+
+            void (async () => {
+              try {
+                const response = await fetch("/api/singleplayer/finish", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    token: activeSession.token,
+                    correctChars: next.correctChars,
+                    totalTypedChars: next.totalTypedChars,
+                    correctKeystrokes: next.correctKeystrokes,
+                    totalKeystrokes: next.totalKeystrokes,
+                    clientDurationMs: Math.round(result.elapsedMs),
+                    telemetrySummary: result.telemetry,
+                  }),
+                  signal: controller.signal,
+                });
+
+                if (runIdRef.current !== finishRunId) {
+                  return;
+                }
+
+                if (!response.ok) {
+                  setSettlement({ status: "error" });
+                  return;
+                }
+
+                const json: unknown = await response.json();
+                const parsed = SinglePlayerFinishResponseSchema.safeParse(json);
+                if (runIdRef.current !== finishRunId) {
+                  return;
+                }
+
+                if (!parsed.success) {
+                  setSettlement({ status: "error" });
+                  return;
+                }
+
+                setSettlement({
+                  status: "saved",
+                  isNewPersonalBest: parsed.data.isNewPersonalBest,
+                  isRanked: parsed.data.isRanked,
+                  flagged: parsed.data.flagged,
+                });
+              } catch {
+                if (
+                  runIdRef.current === finishRunId &&
+                  !controller.signal.aborted
+                ) {
+                  setSettlement({ status: "error" });
+                }
+              }
+            })();
+          }
+        }
       }
     },
     [clearActiveInterval, difficulty, onComplete, prompt.seed, visual.soundEnabled],
@@ -588,6 +788,7 @@ export function TypingArena({
               ref={summaryRef}
               summary={completedSprint}
               sparklinePosition={activeLayout.sparklinePosition}
+              settlement={settlement}
               onRestart={handleRestart}
               onChangeDifficulty={handleDifficultyChange}
             />

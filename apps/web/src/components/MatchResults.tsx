@@ -10,9 +10,17 @@ import {
 } from "@typing-game/shared";
 import { WpmSparkline } from "./WpmSparkline";
 
+export interface MatchSettlementStatus {
+  status: "saving" | "saved" | "error";
+  isNewPersonalBest?: boolean;
+  isRanked?: boolean;
+  flagged?: boolean;
+}
+
 export interface MatchResultsProps {
   summary: CompletedSprint;
   sparklinePosition?: LayoutConfig["sparklinePosition"];
+  settlement?: MatchSettlementStatus;
   onRestart: () => void;
   onChangeDifficulty: (difficulty: Difficulty) => void;
   ref?: Ref<HTMLElement>;
@@ -54,6 +62,7 @@ function getDifficultyLabel(difficulty: Difficulty): string {
 export function MatchResults({
   summary,
   sparklinePosition = "bottom",
+  settlement,
   onRestart,
   onChangeDifficulty,
   ref,
@@ -221,13 +230,38 @@ export function MatchResults({
         ) : null}
       </div>
 
-      <div
-        role="note"
-        className="rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs text-[var(--muted)]"
-      >
-        Sign in to save your Personal Best to the Global Leaderboard — launching
-        in Phase 2
-      </div>
+      {settlement ? (
+        <div
+          role="status"
+          data-testid="settlement-status"
+          data-settlement-status={settlement.status}
+          className={
+            settlement.status === "error"
+              ? "rounded-lg border border-[var(--error)]/30 bg-[var(--error)]/5 px-4 py-2.5 text-xs font-medium text-[var(--error)]"
+              : settlement.status === "saved" && settlement.isNewPersonalBest
+                ? "rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs font-semibold text-[var(--accent)]"
+                : "rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs font-medium text-[var(--text)]"
+          }
+        >
+          {settlement.status === "saving"
+            ? "Saving sprint to your profile…"
+            : settlement.status === "error"
+              ? "Could not save sprint to your profile."
+              : settlement.isNewPersonalBest
+                ? "New Personal Best!"
+                : settlement.isRanked === false || settlement.flagged
+                  ? "Unranked — saved to history"
+                  : "Saved to Profile"}
+        </div>
+      ) : (
+        <div
+          role="note"
+          className="rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs text-[var(--muted)]"
+        >
+          Sign in to save your Personal Best to the Global Leaderboard —
+          launching in Phase 2
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
         <div
