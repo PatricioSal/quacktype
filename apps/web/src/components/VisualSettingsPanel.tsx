@@ -249,88 +249,6 @@ export function VisualSettingsPanel() {
           ) : null}
         </form>
 
-        {/* Live Typing Text Box Preview */}
-        <div
-          data-testid="visual-text-preview"
-          data-preview-theme={visual.theme}
-          data-preview-font={visual.fontFamily}
-          data-preview-size={visual.fontSize}
-          data-preview-caret={visual.caretStyle}
-          data-preview-smooth-caret={String(visual.smoothCaret)}
-          className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-medium text-[var(--muted)]">Live Text Preview</span>
-              {visual.showLiveWpm ? (
-                <span
-                  data-testid="preview-live-wpm"
-                  className="font-mono font-semibold tabular-nums text-[var(--accent)]"
-                >
-                  94 WPM
-                </span>
-              ) : null}
-              {visual.showLiveAccuracy ? (
-                <span
-                  data-testid="preview-live-accuracy"
-                  className="font-mono font-semibold tabular-nums text-[var(--text)]"
-                >
-                  97.4%
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
-              <span>{THEMES[visual.theme].name}</span>
-              <span aria-hidden="true">·</span>
-              <span className="uppercase">{visual.fontSize}</span>
-              <span aria-hidden="true">·</span>
-              <span>{visual.caretStyle} caret</span>
-            </div>
-          </div>
-
-          <p
-            aria-label="Sample typing prompt preview"
-            className="mt-3.5 select-none break-words"
-            style={{
-              fontFamily: "var(--font-typing)",
-              fontSize: "var(--typing-font-size)",
-              lineHeight: "var(--typing-line-height)",
-            }}
-          >
-            <span className="text-[var(--text)]">The quick brown </span>
-            <span className="text-[var(--text)]">f</span>
-            <span className="text-[var(--error)] underline decoration-[var(--error)]/70 underline-offset-4">
-              p
-            </span>
-            <span className="text-[var(--text)]">x </span>
-            <span className="text-[var(--text)]">ju</span>
-            <span
-              data-testid="preview-caret"
-              data-caret-style={visual.caretStyle}
-              className={`relative inline-block ${
-                visual.smoothCaret ? "transition-all duration-100 ease-out" : ""
-              } ${
-                visual.caretStyle === "block"
-                  ? "rounded-[2px] bg-[var(--caret)] text-[var(--bg)]"
-                  : visual.caretStyle === "underline"
-                    ? "border-b-2 border-[var(--caret)] text-[var(--muted)]"
-                    : "text-[var(--muted)]"
-              }`}
-            >
-              {visual.caretStyle === "bar" ? (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -left-[1px] top-[0.12em] bottom-[0.12em] w-[2px] rounded-full bg-[var(--caret)]"
-                />
-              ) : null}
-              m
-            </span>
-            <span className="text-[var(--muted)]/80">
-              ps over the lazy keyboard at 98 wpm.
-            </span>
-          </p>
-        </div>
-
         {/* Themes */}
         <div className="space-y-3">
           <div className="flex items-baseline justify-between gap-2">
@@ -413,6 +331,88 @@ export function VisualSettingsPanel() {
               );
             })}
           </div>
+        </div>
+
+        {/* Live Typing Text Box Preview */}
+        <div
+          data-testid="visual-text-preview"
+          data-preview-theme={visual.theme}
+          data-preview-font={visual.fontFamily}
+          data-preview-size={visual.fontSize}
+          data-preview-caret={visual.caretStyle}
+          data-preview-smooth-caret={String(visual.smoothCaret)}
+          className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-medium text-[var(--muted)]">Live Text Preview</span>
+              {visual.showLiveWpm ? (
+                <span
+                  data-testid="preview-live-wpm"
+                  className="font-mono font-semibold tabular-nums text-[var(--accent)]"
+                >
+                  94 WPM
+                </span>
+              ) : null}
+              {visual.showLiveAccuracy ? (
+                <span
+                  data-testid="preview-live-accuracy"
+                  className="font-mono font-semibold tabular-nums text-[var(--text)]"
+                >
+                  97.4%
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
+              <span>{THEMES[visual.theme].name}</span>
+              <span aria-hidden="true">·</span>
+              <span className="uppercase">{visual.fontSize}</span>
+              <span aria-hidden="true">·</span>
+              <span>{visual.caretStyle} caret</span>
+            </div>
+          </div>
+
+          <p
+            aria-label="Sample typing prompt preview"
+            className="mt-3.5 select-none break-words"
+            style={{
+              fontFamily: "var(--font-typing)",
+              fontSize: "var(--typing-font-size)",
+              lineHeight: "var(--typing-line-height)",
+            }}
+          >
+            <span className="text-[var(--text)]">The quick brown </span>
+            <span className="text-[var(--text)]">f</span>
+            <span className="text-[var(--error)] underline decoration-[var(--error)]/70 underline-offset-4">
+              p
+            </span>
+            <span className="text-[var(--text)]">x </span>
+            <span className="text-[var(--text)]">ju</span>
+            <span
+              data-testid="preview-caret"
+              data-caret-style={visual.caretStyle}
+              className={`relative inline-block ${
+                visual.smoothCaret ? "transition-all duration-100 ease-out" : ""
+              } ${
+                visual.caretStyle === "block"
+                  ? "rounded-[2px] bg-[var(--caret)] text-[var(--bg)]"
+                  : visual.caretStyle === "underline"
+                    ? "border-b-2 border-[var(--caret)] text-[var(--muted)]"
+                    : "text-[var(--muted)]"
+              }`}
+            >
+              {visual.caretStyle === "bar" ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -left-[1px] top-[0.12em] bottom-[0.12em] w-[2px] rounded-full bg-[var(--caret)]"
+                />
+              ) : null}
+              m
+            </span>
+            <span className="text-[var(--muted)]/80">
+              ps over the lazy keyboard at 98 wpm.
+            </span>
+          </p>
         </div>
 
         {/* Typography & Caret */}
