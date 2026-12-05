@@ -101,6 +101,57 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     });
   });
 
+  it("renders a live typing text box preview that reflects theme, font, size, caret style, and HUD toggle changes immediately", () => {
+    renderSettingsShell();
+
+    const preview = screen.getByTestId("visual-text-preview");
+    expect(preview).toHaveAttribute("data-preview-theme", "obsidian");
+    expect(preview).toHaveAttribute("data-preview-font", "jetbrains-mono");
+    expect(preview).toHaveAttribute("data-preview-size", "md");
+    expect(preview).toHaveAttribute("data-preview-caret", "bar");
+    expect(preview).toHaveAttribute("data-preview-smooth-caret", "true");
+    expect(within(preview).getByTestId("preview-live-wpm")).toBeInTheDocument();
+    expect(within(preview).getByTestId("preview-live-accuracy")).toBeInTheDocument();
+    expect(within(preview).getByTestId("preview-caret")).toHaveAttribute("data-caret-style", "bar");
+
+    // Change theme, font, size, caret style, and toggles
+    fireEvent.click(
+      within(screen.getByRole("group", { name: /theme/i })).getByRole("button", {
+        name: /terminal/i,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: /font family/i })).getByRole("button", {
+        name: /inter/i,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: /font size/i })).getByRole("button", {
+        name: /large/i,
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: /caret style/i })).getByRole("button", {
+        name: /underline/i,
+      }),
+    );
+    fireEvent.click(screen.getByRole("switch", { name: /smooth caret/i }));
+    fireEvent.click(screen.getByRole("switch", { name: /live wpm/i }));
+    fireEvent.click(screen.getByRole("switch", { name: /live accuracy/i }));
+
+    expect(preview).toHaveAttribute("data-preview-theme", "terminal");
+    expect(preview).toHaveAttribute("data-preview-font", "inter");
+    expect(preview).toHaveAttribute("data-preview-size", "lg");
+    expect(preview).toHaveAttribute("data-preview-caret", "underline");
+    expect(preview).toHaveAttribute("data-preview-smooth-caret", "false");
+    expect(within(preview).getByTestId("preview-caret")).toHaveAttribute(
+      "data-caret-style",
+      "underline",
+    );
+    expect(within(preview).queryByTestId("preview-live-wpm")).not.toBeInTheDocument();
+    expect(within(preview).queryByTestId("preview-live-accuracy")).not.toBeInTheDocument();
+  });
+
   it("validates guest nickname against DisplayNameSchema, shows inline alert on invalid input, and saves valid names", () => {
     renderSettingsShell();
 
