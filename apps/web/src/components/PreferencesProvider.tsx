@@ -14,13 +14,17 @@ import {
   BUILT_IN_LAYOUT_PRESETS,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
+  DisplayNameSchema,
   LayoutConfigSchema,
+  PreferencesResponseSchema,
   VisualSettingsSchema,
   type GuestIdentity,
   type LayoutConfig,
   type Plan,
+  type PreferencesUpdateRequest,
   type VisualSettings,
 } from "@typing-game/shared";
+import { useAuthSession } from "../lib/auth-client";
 import {
   loadGuestIdentity,
   loadLayoutConfig,
@@ -54,19 +58,27 @@ const SSR_SAFE_GUEST: GuestIdentity = {
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 /**
- * Provides hydration-safe persisted visual, layout, and guest identity preferences.
+ * Provides hydration-safe persisted visual, layout, and identity preferences.
+ * Guests stay strictly in localStorage with zero API calls; authenticated users
+ * hydrate from `/api/preferences` and sync updates in the background.
  */
 export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuthSession();
   const [guest, setGuest] = useState<GuestIdentity>(SSR_SAFE_GUEST);
   const [visual, setVisual] = useState<VisualSettings>(DEFAULT_VISUAL_SETTINGS);
   const [layout, setLayout] = useState<LayoutConfig>(DEFAULT_LAYOUT_CONFIG);
   const [previewLayout, setPreviewLayout] = useState<LayoutConfig | null>(null);
+  const [serverPlan, setServerPlan] = useState<Plan | null>(null);
 
   const visualRef = useRef<VisualSettings>(visual);
   const layoutRef = useRef<LayoutConfig>(layout);
   const previewLayoutRef = useRef<LayoutConfig | null>(previewLayout);
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+  const mutationVersionRef = useRef(0);
 
-  const plan: Plan = "free";
+  userIdRef.current = user?.id ?? null;
+
+  const plan: Plan = user ? (serverPlan ?? user.plan) : "free";
 
   useEffect(() => {
     const hydratedGuest = loadGuestIdentity();
@@ -82,6 +94,69 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const userId = user?.id ?? null;
+    if (!userId) {
+      setServerPlan(null);
+      return;
+    }
+
+    if (typeof fetch !== "function") {
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const fetchStartVersion = mutationVersionRef.current;
+
+    void (async () => {
+      try {
+        const response = await fetch("/api/preferences", {
+          method: "GET",
+          signal: controller.signal,
+        });
+        if (!response.ok || cancelled) {
+          return;
+        }
+
+        const raw: unknown = await response.json();
+        const parsed = PreferencesResponseSchema.safeParse(raw);
+        if (
+          !parsed.success ||
+          cancelled ||
+          mutationVersionRef.current !== fetchStartVersion
+        ) {
+          return;
+        }
+
+        visualRef.current = parsed.data.visualSettings;
+        layoutRef.current = parsed.data.activeLayout;
+
+        setVisual(parsed.data.visualSettings);
+        setLayout(parsed.data.activeLayout);
+        setServerPlan(parsed.data.plan);
+
+        saveVisualSettings(parsed.data.visualSettings);
+        saveLayoutConfig(parsed.data.activeLayout);
+
+        const validDisplayName = DisplayNameSchema.safeParse(
+          parsed.data.displayName,
+        );
+        if (validDisplayName.success) {
+          const updatedGuest = saveGuestDisplayName(validDisplayName.data);
+          setGuest(updatedGuest);
+        }
+      } catch {
+        // Network or parse failure falls back safely to localStorage state.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
     if (typeof document === "undefined") {
       return;
     }
@@ -91,21 +166,48 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     root.dataset.size = visual.fontSize;
   }, [visual.theme, visual.fontFamily, visual.fontSize]);
 
-  const updateGuestName = useCallback((name: string): GuestIdentity => {
-    const updated = saveGuestDisplayName(name);
-    setGuest(updated);
-    return updated;
-  }, []);
+  const syncPreferencesToServer = useCallback(
+    (payload: PreferencesUpdateRequest) => {
+      if (!userIdRef.current || typeof fetch !== "function") {
+        return;
+      }
 
-  const updateVisual = useCallback((patch: Partial<VisualSettings>) => {
-    const next = VisualSettingsSchema.parse({
-      ...visualRef.current,
-      ...patch,
-    });
-    visualRef.current = next;
-    setVisual(next);
-    saveVisualSettings(next);
-  }, []);
+      void fetch("/api/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }).catch(() => {
+        // Background sync fails silently; localStorage already holds the latest state.
+      });
+    },
+    [],
+  );
+
+  const updateGuestName = useCallback(
+    (name: string): GuestIdentity => {
+      const updated = saveGuestDisplayName(name);
+      mutationVersionRef.current += 1;
+      setGuest(updated);
+      syncPreferencesToServer({ displayName: updated.displayName });
+      return updated;
+    },
+    [syncPreferencesToServer],
+  );
+
+  const updateVisual = useCallback(
+    (patch: Partial<VisualSettings>) => {
+      const next = VisualSettingsSchema.parse({
+        ...visualRef.current,
+        ...patch,
+      });
+      mutationVersionRef.current += 1;
+      visualRef.current = next;
+      setVisual(next);
+      saveVisualSettings(next);
+      syncPreferencesToServer({ visualSettings: next });
+    },
+    [syncPreferencesToServer],
+  );
 
   const startProPreview = useCallback(() => {
     const initial = previewLayoutRef.current ?? { ...layoutRef.current };
@@ -129,14 +231,19 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setPreviewLayout(null);
   }, []);
 
-  const selectFreePreset = useCallback((presetId: "minimal" | "arena") => {
-    const preset = { ...BUILT_IN_LAYOUT_PRESETS[presetId] };
-    layoutRef.current = preset;
-    previewLayoutRef.current = null;
-    setLayout(preset);
-    setPreviewLayout(null);
-    saveLayoutConfig(preset);
-  }, []);
+  const selectFreePreset = useCallback(
+    (presetId: "minimal" | "arena") => {
+      const preset = { ...BUILT_IN_LAYOUT_PRESETS[presetId] };
+      mutationVersionRef.current += 1;
+      layoutRef.current = preset;
+      previewLayoutRef.current = null;
+      setLayout(preset);
+      setPreviewLayout(null);
+      saveLayoutConfig(preset);
+      syncPreferencesToServer({ activeLayout: preset });
+    },
+    [syncPreferencesToServer],
+  );
 
   const isPreviewingPro = previewLayout !== null;
   const activeLayout = previewLayout ?? layout;

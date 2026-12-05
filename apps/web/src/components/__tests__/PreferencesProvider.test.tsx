@@ -1,10 +1,11 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BUILT_IN_LAYOUT_PRESETS,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
 } from "@typing-game/shared";
+import * as authClientModule from "../../lib/auth-client";
 import { PreferencesProvider, usePreferences } from "../PreferencesProvider";
 import { STORAGE_KEYS } from "../../lib/storage";
 
@@ -56,6 +57,7 @@ function Harness() {
 describe("PreferencesProvider", () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   beforeEach(() => {
@@ -170,5 +172,169 @@ describe("PreferencesProvider", () => {
       screen.getByRole("button", { name: "Rename Guest" }).click();
     });
     expect(screen.getByTestId("guest-name")).toHaveTextContent("TypeMaster");
+  });
+
+  it("makes ZERO fetch calls for guest users across mount and all preference updates", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    act(() => {
+      screen.getByRole("button", { name: "Set Nord" }).click();
+      screen.getByRole("button", { name: "Select Arena" }).click();
+      screen.getByRole("button", { name: "Rename Guest" }).click();
+      screen.getByRole("button", { name: "Start Preview" }).click();
+      screen.getByRole("button", { name: "Narrow Preview" }).click();
+      screen.getByRole("button", { name: "Cancel Preview" }).click();
+    });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("exposes dynamic plan, hydrates from GET /api/preferences, and syncs mutations to PUT /api/preferences when signed in", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-pro-1",
+        email: "pro@example.com",
+        displayName: "ProUser",
+        image: null,
+        plan: "pro",
+      },
+      isPending: false,
+    });
+
+    const putPayloads: Record<string, unknown>[] = [];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        const method = init?.method ?? "GET";
+
+        if (url === "/api/preferences" && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              visualSettings: {
+                ...DEFAULT_VISUAL_SETTINGS,
+                theme: "terminal",
+              },
+              activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
+              customPresets: [],
+              displayName: "ServerPro",
+              plan: "pro",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+
+        if (url === "/api/preferences" && method === "PUT") {
+          putPayloads.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              visualSettings: DEFAULT_VISUAL_SETTINGS,
+              activeLayout: DEFAULT_LAYOUT_CONFIG,
+              customPresets: [],
+              displayName: "ServerPro",
+              plan: "pro",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+
+        throw new Error(`Unexpected fetch: ${method} ${url}`);
+      });
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.getByTestId("plan")).toHaveTextContent("pro");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("theme")).toHaveTextContent("terminal");
+      expect(screen.getByTestId("layout-preset")).toHaveTextContent("arena");
+      expect(screen.getByTestId("guest-name")).toHaveTextContent("ServerPro");
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/preferences",
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    act(() => {
+      screen.getByRole("button", { name: "Set Nord" }).click();
+      screen.getByRole("button", { name: "Select Arena" }).click();
+      screen.getByRole("button", { name: "Rename Guest" }).click();
+    });
+
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(3);
+    });
+
+    expect(putPayloads[0]).toEqual({
+      visualSettings: expect.objectContaining({
+        theme: "nord",
+        fontFamily: "fira-code",
+        fontSize: "lg",
+      }),
+    });
+    expect(putPayloads[1]).toEqual({
+      activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
+    });
+    expect(putPayloads[2]).toEqual({
+      displayName: "TypeMaster",
+    });
+
+    // localStorage is also kept in sync
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.visual) ?? "{}").theme).toBe("nord");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}").displayName).toBe("TypeMaster");
+  });
+
+  it("falls back safely to localStorage when GET /api/preferences fails for a signed-in user", async () => {
+    localStorage.setItem(
+      STORAGE_KEYS.visual,
+      JSON.stringify({ ...DEFAULT_VISUAL_SETTINGS, theme: "paper" }),
+    );
+
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-offline",
+        email: "offline@example.com",
+        displayName: "OfflineUser",
+        image: null,
+        plan: "free",
+      },
+      isPending: false,
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Network down"));
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/preferences",
+        expect.objectContaining({ method: "GET" }),
+      );
+    });
+
+    expect(screen.getByTestId("theme")).toHaveTextContent("paper");
+    expect(screen.getByTestId("plan")).toHaveTextContent("free");
   });
 });
