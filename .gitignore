@@ -25,3 +25,4 @@ test-results/
 .worktrees/
 .DS_Store
 Thumbs.db
+.neon
