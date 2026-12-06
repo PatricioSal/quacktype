@@ -269,6 +269,97 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     ).toHaveAttribute("href", "/");
   });
 
+  it("keeps all 5 modular controls locked for signed-in free users while allowing built-in preset switching", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-signed-in-free",
+        email: "free@example.com",
+        displayName: "FreeTyper",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const putPayloads: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/preferences" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "FreeTyper",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url === "/api/preferences" && method === "PUT") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        putPayloads.push(parsed);
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "FreeTyper",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    renderSettingsShell();
+
+    expect(screen.getByText(/^Free Plan$/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /preview pro layout/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /save custom layout/i }),
+    ).not.toBeInTheDocument();
+
+    for (const label of [
+      /race track position/i,
+      /typing box width/i,
+      /sparkline position/i,
+      /rival display/i,
+      /hud density/i,
+    ]) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeDisabled();
+      }
+    }
+
+    fireEvent.click(
+      within(screen.getByRole("group", { name: /built-in presets/i })).getByRole(
+        "button",
+        { name: /arena/i },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(putPayloads).toEqual([
+        { activeLayout: BUILT_IN_LAYOUT_PRESETS.arena },
+      ]);
+    });
+  });
+
   it("persists custom layout via PUT /api/preferences for signed-in Pro users and supports resetting unsaved edits", async () => {
     vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
       user: {
@@ -475,6 +566,19 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
 
     expect(screen.getByText(/admin · full access/i)).toBeInTheDocument();
     expect(screen.getByText(/admin controls unlocked/i)).toBeInTheDocument();
+
+    for (const label of [
+      /race track position/i,
+      /typing box width/i,
+      /sparkline position/i,
+      /rival display/i,
+      /hud density/i,
+    ]) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeEnabled();
+      }
+    }
 
     const wideBtn = within(
       screen.getByRole("group", { name: /typing box width/i }),

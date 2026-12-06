@@ -412,7 +412,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       },
     });
 
-    // Verify Postgres was NOT mutated by any of the 5 rejected requests
+    // Verify Postgres was NOT mutated by any of the 6 rejected requests
     const [dbUser] = await db
       .select()
       .from(users)

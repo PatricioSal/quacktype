@@ -248,7 +248,7 @@ describe("TypingArena", () => {
     expect(screen.getByTestId("hud-elapsed")).toHaveAttribute("data-elapsed-sec", "0");
   });
 
-  it("honors layout typingBoxWidth, visual caretStyle/HUD toggles/sound, and Pro Preview banner", () => {
+  it("honors layout typingBoxWidth and visual caretStyle/HUD toggles/sound", () => {
     const playSpy = vi.spyOn(soundModule, "playKeyClick").mockImplementation(() => {});
     const seed = 31415;
     const expectedPrompt = generatePrompt("easy", seed);
@@ -547,6 +547,35 @@ describe("TypingArena", () => {
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "/api/preferences") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: {
+              theme: "obsidian",
+              fontFamily: "jetbrains-mono",
+              fontSize: "md",
+              caretStyle: "bar",
+              smoothCaret: true,
+              showLiveWpm: true,
+              showLiveAccuracy: true,
+              soundEnabled: false,
+            },
+            activeLayout: {
+              presetId: "minimal",
+              raceTrackPosition: "hidden",
+              typingBoxWidth: "standard",
+              sparklinePosition: "bottom",
+              rivalDisplay: "inline-cursors",
+              hudDensity: "compact",
+            },
+            customPresets: [],
+            displayName: "Alice",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url === "/api/singleplayer/start") {
         return new Response(
           JSON.stringify({

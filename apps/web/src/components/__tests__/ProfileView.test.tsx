@@ -220,6 +220,7 @@ describe("ProfileView", () => {
     expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
     expect(screen.getByText(/^Pro$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^Admin$/i)).not.toBeInTheDocument();
     const settingsLink = screen.getByRole("link", { name: /settings/i });
     expect(settingsLink).toHaveAttribute("href", "/settings");
 

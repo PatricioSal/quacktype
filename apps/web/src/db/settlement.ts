@@ -386,7 +386,7 @@ export async function getUserProfile(
       email: userRow.email,
       displayName: resolveDisplayName(userRow.displayName, userRow.name),
       image: userRow.image ?? null,
-      plan: userRow.plan,
+      plan: userRow.plan === "pro" ? "pro" : "free",
       role: userRow.role === "admin" ? "admin" : "user",
     },
     stats: {

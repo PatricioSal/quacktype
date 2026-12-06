@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { getDb } from "../db";
+import { getDb, isStaticTestMode } from "../db";
 import { BETTER_AUTH_SCHEMA } from "../db/schema";
 
 export type AuthEnv = {
@@ -206,6 +206,11 @@ export type AuthInstance = ReturnType<typeof createAuthInstance>;
 let cachedAuth: AuthInstance | null = null;
 
 export function getAuth(): AuthInstance {
+  if (isStaticTestMode()) {
+    throw new Error(
+      "Authentication database is disabled in static testing mode (VERCEL_ENV=preview or STATIC_TEST_MODE=true).",
+    );
+  }
   if (!cachedAuth) {
     cachedAuth = createAuthInstance(readAuthEnv());
   }

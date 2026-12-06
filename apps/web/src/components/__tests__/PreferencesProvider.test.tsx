@@ -39,6 +39,26 @@ function Harness() {
       <button type="button" onClick={() => prefs.updateGuestName("TypeMaster")}>
         Rename Guest
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          void prefs
+            .saveCustomLayout({
+              ...BUILT_IN_LAYOUT_PRESETS.minimal,
+              presetId: "custom",
+              typingBoxWidth: "narrow",
+            })
+            .then((res) => {
+              const el = document.getElementById("save-custom-result");
+              if (el) {
+                el.textContent = JSON.stringify(res);
+              }
+            });
+        }}
+      >
+        Save Custom
+      </button>
+      <span id="save-custom-result" data-testid="save-custom-result" />
     </div>
   );
 }
@@ -108,6 +128,172 @@ describe("PreferencesProvider", () => {
     expect(screen.getByTestId("active-width")).toHaveTextContent(
       DEFAULT_LAYOUT_CONFIG.typingBoxWidth,
     );
+  });
+
+  it("clamps smuggled custom fields under a built-in presetId in localStorage back to default free preset", () => {
+    localStorage.setItem(
+      STORAGE_KEYS.layout,
+      JSON.stringify({
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        presetId: "minimal",
+        typingBoxWidth: "narrow",
+      }),
+    );
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.getByTestId("active-preset")).toHaveTextContent("minimal");
+    expect(screen.getByTestId("active-width")).toHaveTextContent("standard");
+  });
+
+  it("blocks saveCustomLayout for guests and signed-in free users without calling PUT /api/preferences", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const { unmount } = render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    act(() => {
+      screen.getByRole("button", { name: "Save Custom" }).click();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("save-custom-result")).toHaveTextContent(
+        /"ok":false/,
+      );
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    unmount();
+
+    // Signed-in free user: GET /api/preferences is allowed, PUT must NOT be called
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-free-guard",
+        email: "free@example.com",
+        displayName: "FreeGuard",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const putCalls: string[] = [];
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/preferences" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: DEFAULT_LAYOUT_CONFIG,
+            customPresets: [],
+            displayName: "FreeGuard",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      putCalls.push(`${method} ${url}`);
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    act(() => {
+      screen.getByRole("button", { name: "Save Custom" }).click();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("save-custom-result")).toHaveTextContent(
+        /Pro membership required/i,
+      );
+    });
+    expect(putCalls).toEqual([]);
+  });
+
+  it("downgrades stale admin session to server-authoritative role even if a local visual mutation occurs before GET resolves", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-stale-admin",
+        email: "demoted@example.com",
+        displayName: "Demoted",
+        image: null,
+        plan: "free",
+        role: "admin",
+      },
+      isPending: false,
+    });
+
+    let resolveGet!: (res: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/preferences" && method === "GET") {
+        return new Promise<Response>((resolve) => {
+          resolveGet = resolve;
+        });
+      }
+      if (url === "/api/preferences" && method === "PUT") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              visualSettings: DEFAULT_VISUAL_SETTINGS,
+              activeLayout: DEFAULT_LAYOUT_CONFIG,
+              customPresets: [],
+              displayName: "Demoted",
+              plan: "free",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+    });
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    // Local visual change bumps mutationVersionRef before GET /api/preferences resolves
+    act(() => {
+      screen.getByRole("button", { name: "Set Nord" }).click();
+    });
+
+    await act(async () => {
+      resolveGet(
+        new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: DEFAULT_LAYOUT_CONFIG,
+            customPresets: [],
+            displayName: "Demoted",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("role")).toHaveTextContent("user");
+      expect(screen.getByTestId("can-customize")).toHaveTextContent("false");
+    });
   });
 
   it("selectFreePreset updates layout and persists it to localStorage", () => {
@@ -296,23 +482,28 @@ describe("PreferencesProvider", () => {
       isPending: false,
     });
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          visualSettings: DEFAULT_VISUAL_SETTINGS,
-          activeLayout: {
-            ...BUILT_IN_LAYOUT_PRESETS.minimal,
-            presetId: "custom",
-            typingBoxWidth: "narrow",
-          },
-          customPresets: [],
-          displayName: "Owner",
-          plan: "free",
-          role: "admin",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/preferences" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: {
+              ...BUILT_IN_LAYOUT_PRESETS.minimal,
+              presetId: "custom",
+              typingBoxWidth: "narrow",
+            },
+            customPresets: [],
+            displayName: "Owner",
+            plan: "free",
+            role: "admin",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
 
     render(
       <PreferencesProvider>

@@ -164,6 +164,28 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
     });
   });
 
+  it("getServerSession returns null and auth handler returns 503 when VERCEL_ENV=preview even if DATABASE_URL is set", async () => {
+    const originalVercelEnv = process.env.VERCEL_ENV;
+    process.env.DATABASE_URL = "postgresql://user:pass@localhost:5432/test";
+    process.env.VERCEL_ENV = "preview";
+    try {
+      await expect(getServerSession(new Headers())).resolves.toBeNull();
+      const getRes = await GET(
+        new Request("http://localhost:3000/api/auth/get-session"),
+      );
+      expect(getRes.status).toBe(503);
+      await expect(getRes.json()).resolves.toEqual({
+        error: "AUTH_NOT_CONFIGURED",
+      });
+    } finally {
+      if (originalVercelEnv === undefined) {
+        delete process.env.VERCEL_ENV;
+      } else {
+        process.env.VERCEL_ENV = originalVercelEnv;
+      }
+    }
+  });
+
   it("normalizes trailing slashes and resolves Vercel production/preview origins into baseURL and trustedOrigins", () => {
     expect(normalizeOriginUrl("https://typing-game.vercel.app///")).toBe(
       "https://typing-game.vercel.app",

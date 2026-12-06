@@ -227,4 +227,23 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
 
     expect(res.body.recentMatches[24]?.id).toBe("match-03");
   });
+
+  it("returns role: 'admin' with plan: 'free' for an admin account", async () => {
+    const owner = await seedUser(db, {
+      id: "user-owner",
+      name: "Patricio",
+      displayName: "Patricio",
+      email: "owner@example.com",
+      plan: "free",
+      role: "admin",
+    });
+
+    const res = await handleGetProfile({ db, session: owner });
+    expect(res.status).toBe(200);
+    if (res.status !== 200) throw new Error("Expected 200");
+
+    expect(() => ProfileResponseSchema.parse(res.body)).not.toThrow();
+    expect(res.body.user.plan).toBe("free");
+    expect(res.body.user.role).toBe("admin");
+  });
 });

@@ -114,9 +114,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const userId = user?.id ?? null;
+    setServerPlan(null);
+    setServerRole(null);
     if (!userId) {
-      setServerPlan(null);
-      setServerRole(null);
       return;
     }
 
@@ -140,11 +140,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
         const raw: unknown = await response.json();
         const parsed = PreferencesResponseSchema.safeParse(raw);
-        if (
-          !parsed.success ||
-          cancelled ||
-          mutationVersionRef.current !== fetchStartVersion
-        ) {
+        if (!parsed.success || cancelled) {
+          return;
+        }
+
+        // Plan and role are strictly server-authoritative and cannot be mutated locally.
+        setServerPlan(parsed.data.plan);
+        setServerRole(parsed.data.role);
+
+        if (mutationVersionRef.current !== fetchStartVersion) {
           return;
         }
 
@@ -153,8 +157,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
         setVisual(parsed.data.visualSettings);
         setLayout(parsed.data.activeLayout);
-        setServerPlan(parsed.data.plan);
-        setServerRole(parsed.data.role);
 
         saveVisualSettings(parsed.data.visualSettings);
         saveLayoutConfig(parsed.data.activeLayout);
