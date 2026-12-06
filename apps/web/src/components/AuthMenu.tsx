@@ -87,7 +87,7 @@ export function AuthMenu() {
           title="View profile and personal bests"
           className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
-          <span className="max-w-[10rem] truncate">{user.displayName}</span>
+          <span className="max-w-[10rem] truncate">{guest.displayName}</span>
         </Link>
 
         <button

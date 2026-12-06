@@ -122,6 +122,15 @@ export function loadGuestIdentity(): GuestIdentity {
 }
 
 /**
+ * Generates and persists a fresh `Guest-XXXX` identity (e.g., on sign-out).
+ */
+export function resetGuestIdentity(): GuestIdentity {
+  const fresh = createFreshGuestIdentity();
+  safeSetItem(STORAGE_KEYS.guest, JSON.stringify(fresh));
+  return fresh;
+}
+
+/**
  * Validates and persists an updated guest display name while preserving `guestId`.
  */
 export function saveGuestDisplayName(name: string): GuestIdentity {

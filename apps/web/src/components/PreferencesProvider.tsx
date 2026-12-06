@@ -31,6 +31,7 @@ import {
   loadGuestIdentity,
   loadLayoutConfig,
   loadVisualSettings,
+  resetGuestIdentity,
   saveGuestDisplayName,
   saveLayoutConfig,
   saveVisualSettings,
@@ -81,16 +82,22 @@ function isBuiltInFreeLayout(candidate: LayoutConfig): boolean {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const { user } = useAuthSession();
   const [guest, setGuest] = useState<GuestIdentity>(SSR_SAFE_GUEST);
+  const [accountDisplayName, setAccountDisplayName] = useState<string | null>(
+    null,
+  );
   const [visual, setVisual] = useState<VisualSettings>(DEFAULT_VISUAL_SETTINGS);
   const [layout, setLayout] = useState<LayoutConfig>(DEFAULT_LAYOUT_CONFIG);
   const [serverPlan, setServerPlan] = useState<Plan | null>(null);
   const [serverRole, setServerRole] = useState<UserRole | null>(null);
 
+  const guestRef = useRef<GuestIdentity>(guest);
   const visualRef = useRef<VisualSettings>(visual);
   const layoutRef = useRef<LayoutConfig>(layout);
   const userIdRef = useRef<string | null>(user?.id ?? null);
+  const prevUserIdRef = useRef<string | null>(user?.id ?? null);
   const mutationVersionRef = useRef(0);
 
+  guestRef.current = guest;
   userIdRef.current = user?.id ?? null;
 
   const plan: Plan = user ? (serverPlan ?? user.plan) : "free";
@@ -114,9 +121,19 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const userId = user?.id ?? null;
+    const prevUserId = prevUserIdRef.current;
+    prevUserIdRef.current = userId;
+
     setServerPlan(null);
     setServerRole(null);
+    setAccountDisplayName(null);
+
     if (!userId) {
+      if (prevUserId !== null) {
+        const freshGuest = resetGuestIdentity();
+        guestRef.current = freshGuest;
+        setGuest(freshGuest);
+      }
       return;
     }
 
@@ -165,8 +182,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           parsed.data.displayName,
         );
         if (validDisplayName.success) {
-          const updatedGuest = saveGuestDisplayName(validDisplayName.data);
-          setGuest(updatedGuest);
+          setAccountDisplayName(validDisplayName.data);
         }
       } catch {
         // Network or parse failure falls back safely to localStorage state.
@@ -208,10 +224,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const updateGuestName = useCallback(
     (name: string): GuestIdentity => {
-      const updated = saveGuestDisplayName(name);
       mutationVersionRef.current += 1;
+      if (userIdRef.current) {
+        const displayName = DisplayNameSchema.parse(name);
+        setAccountDisplayName(displayName);
+        syncPreferencesToServer({ displayName });
+        return {
+          guestId: guestRef.current.guestId,
+          displayName,
+        };
+      }
+
+      const updated = saveGuestDisplayName(name);
+      guestRef.current = updated;
       setGuest(updated);
-      syncPreferencesToServer({ displayName: updated.displayName });
       return updated;
     },
     [syncPreferencesToServer],
@@ -300,6 +326,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const effectiveGuest = useMemo<GuestIdentity>(
+    () =>
+      user
+        ? {
+            guestId: guest.guestId,
+            displayName: accountDisplayName ?? user.displayName,
+          }
+        : guest,
+    [user, guest, accountDisplayName],
+  );
+
   // Guard against tampered or stale localStorage custom layouts when not entitled to Pro.
   const activeLayout =
     canCustomizeLayout || isBuiltInFreeLayout(layout)
@@ -308,7 +345,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PreferencesContextValue>(
     () => ({
-      guest,
+      guest: effectiveGuest,
       updateGuestName,
       visual,
       updateVisual,
@@ -321,7 +358,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       canCustomizeLayout,
     }),
     [
-      guest,
+      effectiveGuest,
       updateGuestName,
       visual,
       updateVisual,

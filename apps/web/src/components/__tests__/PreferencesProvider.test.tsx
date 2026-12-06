@@ -464,9 +464,74 @@ describe("PreferencesProvider", () => {
       displayName: "TypeMaster",
     });
 
-    // localStorage is also kept in sync
+    // Visual settings sync to localStorage, while guest localStorage identity is never overwritten with account displayName
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.visual) ?? "{}").theme).toBe("nord");
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}").displayName).toBe("TypeMaster");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}").displayName).not.toBe("TypeMaster");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}").displayName).not.toBe("ServerPro");
+    expect(screen.getByTestId("guest-name")).toHaveTextContent("TypeMaster");
+  });
+
+  it("reverts to a Guest-XXXX placeholder name on sign-out instead of leaking the signed-in user's display name", async () => {
+    const useAuthSessionSpy = vi.spyOn(authClientModule, "useAuthSession");
+    useAuthSessionSpy.mockReturnValue({
+      user: {
+        id: "user-patricio",
+        email: "patricio@example.com",
+        displayName: "Patricio Lopez",
+        image: null,
+        plan: "free",
+        role: "admin",
+      },
+      isPending: false,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/preferences" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: DEFAULT_LAYOUT_CONFIG,
+            customPresets: [],
+            displayName: "Patricio Lopez",
+            plan: "free",
+            role: "admin",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    const { rerender } = render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("guest-name")).toHaveTextContent(
+        "Patricio Lopez",
+      );
+    });
+
+    // Simulate signing out
+    useAuthSessionSpy.mockReturnValue({ user: null, isPending: false });
+    rerender(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("guest-name").textContent).toMatch(
+        /^Guest-[0-9A-Z]{4}$/,
+      );
+    });
+    expect(screen.getByTestId("guest-name")).not.toHaveTextContent(
+      "Patricio Lopez",
+    );
   });
 
   it("grants full layout customization access to Admin users even when plan is free", async () => {
