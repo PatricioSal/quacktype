@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   USER_ADDITIONAL_FIELDS,
   buildSocialProviders,
+  buildTrustedOrigins,
+  normalizeOriginUrl,
+  resolveAuthBaseUrl,
   resolveInitialDisplayName,
 } from "../auth";
 import { getServerSession } from "../session";
@@ -145,5 +148,39 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
     await expect(postRes.json()).resolves.toEqual({
       error: "AUTH_NOT_CONFIGURED",
     });
+  });
+
+  it("normalizes trailing slashes and resolves Vercel production/preview origins into baseURL and trustedOrigins", () => {
+    expect(normalizeOriginUrl("https://typing-game.vercel.app///")).toBe(
+      "https://typing-game.vercel.app",
+    );
+    expect(normalizeOriginUrl("typing-game-abc.vercel.app")).toBe(
+      "https://typing-game-abc.vercel.app",
+    );
+    expect(
+      resolveAuthBaseUrl({
+        BETTER_AUTH_BASE_URL: "https://typing-game.vercel.app/",
+        VERCEL_URL: "typing-game-preview.vercel.app",
+      }),
+    ).toBe("https://typing-game.vercel.app");
+    expect(
+      resolveAuthBaseUrl({
+        VERCEL_PROJECT_PRODUCTION_URL: "typing-game.vercel.app",
+        VERCEL_URL: "typing-game-preview.vercel.app",
+      }),
+    ).toBe("https://typing-game.vercel.app");
+
+    expect(
+      buildTrustedOrigins({
+        BETTER_AUTH_BASE_URL: "https://typing-game.vercel.app/",
+        VERCEL_PROJECT_PRODUCTION_URL: "typing-game.vercel.app",
+        VERCEL_BRANCH_URL: "typing-game-git-main.vercel.app",
+        VERCEL_URL: "typing-game-abc123.vercel.app",
+      }),
+    ).toEqual([
+      "https://typing-game.vercel.app",
+      "https://typing-game-git-main.vercel.app",
+      "https://typing-game-abc123.vercel.app",
+    ]);
   });
 });

@@ -9,6 +9,8 @@ export function AuthMenu() {
   const { guest } = usePreferences();
   const { user } = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingProvider, setPendingProvider] = useState<"github" | "google" | null>(null);
   const menuId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -39,10 +41,29 @@ export function AuthMenu() {
     };
   }, [menuOpen]);
 
-  function handleSocialSignIn(provider: "github" | "google") {
-    void Promise.resolve(signIn.social({ provider })).catch(() => {
-      // Errors are surfaced by Better Auth's redirect/callback flow; avoid unhandled rejections.
-    });
+  async function handleSocialSignIn(provider: "github" | "google") {
+    setAuthError(null);
+    setPendingProvider(provider);
+    try {
+      const result = (await signIn.social({ provider })) as
+        | { error?: { message?: string; statusText?: string } | null }
+        | undefined;
+      if (result?.error) {
+        setAuthError(
+          result.error.message ||
+            result.error.statusText ||
+            "Sign in failed. Please check OAuth configuration.",
+        );
+      }
+    } catch (err) {
+      setAuthError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Sign in failed. Please check your connection and try again.",
+      );
+    } finally {
+      setPendingProvider(null);
+    }
   }
 
   function handleSignOut() {
@@ -107,19 +128,29 @@ export function AuthMenu() {
           <div className="flex flex-col gap-1.5">
             <button
               type="button"
-              onClick={() => handleSocialSignIn("github")}
-              className="flex w-full items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              disabled={pendingProvider !== null}
+              onClick={() => void handleSocialSignIn("github")}
+              className="flex w-full items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              Continue with GitHub
+              {pendingProvider === "github" ? "Redirecting…" : "Continue with GitHub"}
             </button>
             <button
               type="button"
-              onClick={() => handleSocialSignIn("google")}
-              className="flex w-full items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              disabled={pendingProvider !== null}
+              onClick={() => void handleSocialSignIn("google")}
+              className="flex w-full items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              Continue with Google
+              {pendingProvider === "google" ? "Redirecting…" : "Continue with Google"}
             </button>
           </div>
+          {authError ? (
+            <p
+              role="alert"
+              className="mt-2 rounded border border-[var(--error)]/40 bg-[var(--error)]/10 px-2 py-1 text-[11px] text-[var(--error)]"
+            >
+              {authError}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthSessionState } from "@/lib/auth-client";
 import { PreferencesProvider } from "../PreferencesProvider";
@@ -74,7 +74,7 @@ describe("AppNav", () => {
     );
   });
 
-  it("renders Guest display name link to /settings and Sign in menu with GitHub & Google OAuth triggers when signed out", () => {
+  it("renders Guest display name link to /settings and Sign in menu with GitHub & Google OAuth triggers when signed out", async () => {
     usePathnameMock.mockReturnValue("/");
 
     render(
@@ -105,10 +105,16 @@ describe("AppNav", () => {
     expect(googleBtn).toBeInTheDocument();
 
     fireEvent.click(githubBtn);
-    expect(signInSocialMock).toHaveBeenCalledWith({ provider: "github" });
+    await waitFor(() =>
+      expect(signInSocialMock).toHaveBeenCalledWith({ provider: "github" }),
+    );
+    await waitFor(() => expect(googleBtn).not.toBeDisabled());
 
     fireEvent.click(googleBtn);
-    expect(signInSocialMock).toHaveBeenCalledWith({ provider: "google" });
+    await waitFor(() =>
+      expect(signInSocialMock).toHaveBeenCalledWith({ provider: "google" }),
+    );
+    await waitFor(() => expect(githubBtn).not.toBeDisabled());
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(signInButton).toHaveAttribute("aria-expanded", "false");
@@ -145,5 +151,24 @@ describe("AppNav", () => {
     const signOutButton = screen.getByRole("button", { name: /^sign out$/i });
     fireEvent.click(signOutButton);
     expect(signOutMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces inline error alert when social sign-in returns an error instead of failing silently", async () => {
+    usePathnameMock.mockReturnValue("/");
+    signInSocialMock.mockResolvedValueOnce({
+      error: { message: "Invalid origin" },
+    });
+
+    render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Invalid origin");
   });
 });

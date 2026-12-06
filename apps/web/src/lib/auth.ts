@@ -9,6 +9,9 @@ export type AuthEnv = {
   BETTER_AUTH_BASE_URL?: string;
   BETTER_AUTH_URL?: string;
   NEXT_PUBLIC_APP_URL?: string;
+  VERCEL_URL?: string;
+  VERCEL_BRANCH_URL?: string;
+  VERCEL_PROJECT_PRODUCTION_URL?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
@@ -88,12 +91,53 @@ export function resolveInitialDisplayName(
   return "Player";
 }
 
+export function normalizeOriginUrl(raw?: string | null): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const withScheme = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  return withScheme.replace(/\/+$/, "");
+}
+
+export function resolveAuthBaseUrl(env: AuthEnv): string | undefined {
+  return (
+    normalizeOriginUrl(env.BETTER_AUTH_BASE_URL) ||
+    normalizeOriginUrl(env.BETTER_AUTH_URL) ||
+    normalizeOriginUrl(env.NEXT_PUBLIC_APP_URL) ||
+    normalizeOriginUrl(env.VERCEL_PROJECT_PRODUCTION_URL) ||
+    normalizeOriginUrl(env.VERCEL_URL)
+  );
+}
+
+export function buildTrustedOrigins(env: AuthEnv): string[] {
+  const candidates = [
+    normalizeOriginUrl(env.BETTER_AUTH_BASE_URL),
+    normalizeOriginUrl(env.BETTER_AUTH_URL),
+    normalizeOriginUrl(env.NEXT_PUBLIC_APP_URL),
+    normalizeOriginUrl(env.VERCEL_PROJECT_PRODUCTION_URL),
+    normalizeOriginUrl(env.VERCEL_BRANCH_URL),
+    normalizeOriginUrl(env.VERCEL_URL),
+  ];
+
+  const unique: string[] = [];
+  for (const origin of candidates) {
+    if (origin && !unique.includes(origin)) {
+      unique.push(origin);
+    }
+  }
+  return unique;
+}
+
 function readAuthEnv(source: NodeJS.ProcessEnv = process.env): AuthEnv {
   return {
     BETTER_AUTH_SECRET: source.BETTER_AUTH_SECRET,
     BETTER_AUTH_BASE_URL: source.BETTER_AUTH_BASE_URL,
     BETTER_AUTH_URL: source.BETTER_AUTH_URL,
     NEXT_PUBLIC_APP_URL: source.NEXT_PUBLIC_APP_URL,
+    VERCEL_URL: source.VERCEL_URL,
+    VERCEL_BRANCH_URL: source.VERCEL_BRANCH_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: source.VERCEL_PROJECT_PRODUCTION_URL,
     GITHUB_CLIENT_ID: source.GITHUB_CLIENT_ID,
     GITHUB_CLIENT_SECRET: source.GITHUB_CLIENT_SECRET,
     GOOGLE_CLIENT_ID: source.GOOGLE_CLIENT_ID,
@@ -103,15 +147,13 @@ function readAuthEnv(source: NodeJS.ProcessEnv = process.env): AuthEnv {
 
 function createAuthInstance(env: AuthEnv = readAuthEnv()) {
   const secret = env.BETTER_AUTH_SECRET?.trim() || undefined;
-  const baseURL =
-    env.BETTER_AUTH_BASE_URL?.trim() ||
-    env.BETTER_AUTH_URL?.trim() ||
-    env.NEXT_PUBLIC_APP_URL?.trim() ||
-    undefined;
+  const baseURL = resolveAuthBaseUrl(env);
+  const trustedOrigins = buildTrustedOrigins(env);
 
   return betterAuth({
     secret,
     baseURL,
+    trustedOrigins,
     database: drizzleAdapter(getDb(), {
       provider: "pg",
       schema: BETTER_AUTH_SCHEMA,
