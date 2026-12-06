@@ -387,6 +387,7 @@ export async function getUserProfile(
       displayName: resolveDisplayName(userRow.displayName, userRow.name),
       image: userRow.image ?? null,
       plan: userRow.plan,
+      role: userRow.role === "admin" ? "admin" : "user",
     },
     stats: {
       gamesPlayed: statsRow?.gamesPlayed ?? 0,

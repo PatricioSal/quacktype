@@ -60,6 +60,7 @@ async function seedUser(
     displayName: user.displayName,
     image: null,
     plan: "free",
+    role: "user",
   };
 }
 

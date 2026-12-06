@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { ProfileResponseSchema, type Plan } from "@typing-game/shared";
+import { ProfileResponseSchema, type Plan, type UserRole } from "@typing-game/shared";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppDatabase } from "@/db";
@@ -52,8 +52,10 @@ async function seedUser(
     displayName: string | null;
     email: string;
     plan: Plan;
+    role?: UserRole;
   },
 ): Promise<AuthenticatedUser> {
+  const role: UserRole = user.role ?? "user";
   await db.insert(users).values({
     id: user.id,
     name: user.name,
@@ -61,6 +63,7 @@ async function seedUser(
     displayName: user.displayName,
     image: null,
     plan: user.plan,
+    role,
   });
 
   return {
@@ -69,6 +72,7 @@ async function seedUser(
     displayName: user.displayName ?? user.name,
     image: null,
     plan: user.plan,
+    role,
   };
 }
 
@@ -175,6 +179,7 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
       displayName: "Alice",
       image: null,
       plan: "pro",
+      role: "user",
     });
 
     expect(res.body.stats.gamesPlayed).toBe(27);

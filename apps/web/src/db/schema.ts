@@ -6,6 +6,7 @@ import type {
   Plan,
   RoomType,
   TelemetrySummary,
+  UserRole,
   VisualSettings,
 } from "@typing-game/shared";
 import {
@@ -27,6 +28,7 @@ export const users = pgTable("users", {
   image: text("image"),
   displayName: text("display_name"),
   plan: text("plan").$type<Plan>().notNull().default("free"),
+  role: text("role").$type<UserRole>().notNull().default("user"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

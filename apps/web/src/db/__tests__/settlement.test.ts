@@ -838,6 +838,7 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
       displayName: "Alice",
       image: null,
       plan: "free",
+      role: "user",
     });
     expect(profile?.stats).toEqual({
       gamesPlayed: 2,

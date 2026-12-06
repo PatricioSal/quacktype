@@ -1,4 +1,4 @@
-import type { Plan } from "@typing-game/shared";
+import type { Plan, UserRole } from "@typing-game/shared";
 import { headers } from "next/headers";
 import { hasDatabaseUrl } from "../db";
 import { getAuth } from "./auth";
@@ -9,6 +9,7 @@ export type AuthenticatedUser = {
   displayName: string;
   image: string | null;
   plan: Plan;
+  role: UserRole;
 };
 
 export async function getServerSession(
@@ -33,6 +34,7 @@ export async function getServerSession(
     (typeof user.name === "string" && user.name.trim()) ||
     user.email;
   const plan: Plan = user.plan === "pro" ? "pro" : "free";
+  const role: UserRole = user.role === "admin" ? "admin" : "user";
 
   return {
     id: user.id,
@@ -40,5 +42,6 @@ export async function getServerSession(
     displayName,
     image: user.image ?? null,
     plan,
+    role,
   };
 }

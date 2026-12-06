@@ -46,6 +46,12 @@ export const USER_ADDITIONAL_FIELDS = {
     defaultValue: "free",
     input: false,
   },
+  role: {
+    type: "string",
+    required: false,
+    defaultValue: "user",
+    input: false,
+  },
 } as const;
 
 export function buildSocialProviders(env: AuthEnv): SocialProvidersConfig {
@@ -184,6 +190,7 @@ function createAuthInstance(env: AuthEnv = readAuthEnv()) {
                   existingDisplayName ||
                   resolveInitialDisplayName(user.name, user.email),
                 plan: "free",
+                role: "user",
               },
             };
           },

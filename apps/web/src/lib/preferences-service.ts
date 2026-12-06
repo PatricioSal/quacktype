@@ -6,10 +6,12 @@ import {
   LayoutConfigSchema,
   PreferencesUpdateRequestSchema,
   VisualSettingsSchema,
+  hasProAccess,
   type CustomLayoutPreset,
   type LayoutConfig,
   type Plan,
   type PreferencesResponse,
+  type UserRole,
   type VisualSettings,
 } from "@typing-game/shared";
 import { eq } from "drizzle-orm";
@@ -18,7 +20,7 @@ import { userPreferences, users } from "../db/schema";
 import type { AuthenticatedUser } from "./session";
 
 export type PreferencesSessionIdentity = Pick<AuthenticatedUser, "id"> &
-  Partial<Pick<AuthenticatedUser, "plan" | "displayName" | "email">>;
+  Partial<Pick<AuthenticatedUser, "plan" | "role" | "displayName" | "email">>;
 
 export interface PreferencesServiceDeps {
   db: AppDatabase | null;
@@ -118,6 +120,7 @@ export async function handleGetPreferences(
   }
 
   const plan: Plan = userRow.plan === "pro" ? "pro" : "free";
+  const role: UserRole = userRow.role === "admin" ? "admin" : "user";
 
   return {
     status: 200,
@@ -131,6 +134,7 @@ export async function handleGetPreferences(
         userRow.email,
       ),
       plan,
+      role,
     },
   };
 }
@@ -163,11 +167,12 @@ export async function handleUpdatePreferences(
     return { status: 401, body: { error: "UNAUTHORIZED" } };
   }
 
-  // Review Focus #3: Authoritative server-side Pro entitlement check from Postgres
+  // Review Focus #3: Authoritative server-side Pro/Admin entitlement check from Postgres
   const authoritativePlan: Plan = userRow.plan === "pro" ? "pro" : "free";
+  const authoritativeRole: UserRole = userRow.role === "admin" ? "admin" : "user";
   const body = parsedBody.data;
 
-  if (authoritativePlan !== "pro") {
+  if (!hasProAccess({ plan: authoritativePlan, role: authoritativeRole })) {
     const requestsDisallowedLayout =
       body.activeLayout !== undefined && !matchesBuiltInPreset(body.activeLayout);
     const requestsCustomPresets =
@@ -242,6 +247,7 @@ export async function handleUpdatePreferences(
       customPresets: nextCustomPresets,
       displayName: nextDisplayName,
       plan: authoritativePlan,
+      role: authoritativeRole,
     };
   });
 

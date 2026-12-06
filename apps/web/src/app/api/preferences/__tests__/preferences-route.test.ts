@@ -10,6 +10,7 @@ import {
   type CustomLayoutPreset,
   type LayoutConfig,
   type Plan,
+  type UserRole,
   type VisualSettings,
 } from "@typing-game/shared";
 import { eq } from "drizzle-orm";
@@ -61,8 +62,10 @@ async function seedUser(
     displayName: string | null;
     email: string;
     plan: Plan;
+    role?: UserRole;
   },
 ): Promise<AuthenticatedUser> {
+  const role: UserRole = user.role ?? "user";
   await db.insert(users).values({
     id: user.id,
     name: user.name,
@@ -70,6 +73,7 @@ async function seedUser(
     displayName: user.displayName,
     image: null,
     plan: user.plan,
+    role,
   });
 
   return {
@@ -78,6 +82,7 @@ async function seedUser(
     displayName: user.displayName ?? user.name,
     image: null,
     plan: user.plan,
+    role,
   };
 }
 
@@ -204,6 +209,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       customPresets: [],
       displayName: "FreeRunner",
       plan: "free",
+      role: "user",
     });
 
     // Also verifies fallback to users.name when users.displayName is null
@@ -251,6 +257,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       customPresets: [],
       displayName: "SpeedyFree",
       plan: "free",
+      role: "user",
     });
 
     // Round-trip via GET
@@ -386,6 +393,25 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       },
     });
 
+    // Case 6: stale session claiming role === "admin" while authoritative DB users.role === "user"
+    const staleAdminSession: AuthenticatedUser = {
+      ...freeUser,
+      role: "admin",
+    };
+    const staleAdminRes = await handleUpdatePreferences(
+      {
+        activeLayout: makeCustomLayout(),
+      },
+      { db, session: staleAdminSession },
+    );
+    expect(staleAdminRes).toEqual({
+      status: 403,
+      body: {
+        error: "Pro subscription required for custom layouts",
+        code: "PRO_REQUIRED",
+      },
+    });
+
     // Verify Postgres was NOT mutated by any of the 5 rejected requests
     const [dbUser] = await db
       .select()
@@ -431,6 +457,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       customPresets: fivePresets,
       displayName: "GrandMaster",
       plan: "pro",
+      role: "user",
     });
 
     // Partial update preserves existing activeLayout & customPresets
@@ -452,6 +479,36 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(getRes.status).toBe(200);
     if (getRes.status !== 200) throw new Error("Expected 200");
     expect(getRes.body).toEqual(partialRes.body);
+  });
+
+  it("allows Admin users (even with plan === 'free') to save custom layouts and round-trips role: 'admin'", async () => {
+    const adminUser = await seedUser(db, {
+      id: "user-admin",
+      name: "Site Owner",
+      displayName: "Owner",
+      email: "owner@example.com",
+      plan: "free",
+      role: "admin",
+    });
+
+    const customLayout = makeCustomLayout();
+    const putRes = await handleUpdatePreferences(
+      { activeLayout: customLayout },
+      { db, session: adminUser },
+    );
+
+    expect(putRes.status).toBe(200);
+    if (putRes.status !== 200) throw new Error("Expected 200");
+    expect(() => PreferencesResponseSchema.parse(putRes.body)).not.toThrow();
+    expect(putRes.body.plan).toBe("free");
+    expect(putRes.body.role).toBe("admin");
+    expect(putRes.body.activeLayout).toEqual(customLayout);
+
+    const getRes = await handleGetPreferences({ db, session: adminUser });
+    expect(getRes.status).toBe(200);
+    if (getRes.status !== 200) throw new Error("Expected 200");
+    expect(getRes.body.role).toBe("admin");
+    expect(getRes.body.activeLayout).toEqual(customLayout);
   });
 
   it("rejects invalid payloads (6 customPresets, invalid displayName, malformed shapes) with 400 without mutating Postgres", async () => {

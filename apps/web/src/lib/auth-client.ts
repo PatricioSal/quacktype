@@ -1,6 +1,6 @@
 "use client";
 
-import type { Plan } from "@typing-game/shared";
+import type { Plan, UserRole } from "@typing-game/shared";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import type { AuthInstance } from "./auth";
@@ -45,6 +45,7 @@ function useBrowserAuthSession(): AuthSessionState {
     (typeof rawUser.name === "string" && rawUser.name.trim()) ||
     rawUser.email;
   const plan: Plan = rawUser.plan === "pro" ? "pro" : "free";
+  const role: UserRole = rawUser.role === "admin" ? "admin" : "user";
 
   return {
     user: {
@@ -53,6 +54,7 @@ function useBrowserAuthSession(): AuthSessionState {
       displayName,
       image: rawUser.image ?? null,
       plan,
+      role,
     },
     isPending,
   };

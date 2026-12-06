@@ -106,10 +106,15 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
     });
   });
 
-  it("configures plan and displayName additionalFields with input: false", () => {
+  it("configures plan, role, and displayName additionalFields with input: false", () => {
     expect(USER_ADDITIONAL_FIELDS.plan).toMatchObject({
       type: "string",
       defaultValue: "free",
+      input: false,
+    });
+    expect(USER_ADDITIONAL_FIELDS.role).toMatchObject({
+      type: "string",
+      defaultValue: "user",
       input: false,
     });
     expect(USER_ADDITIONAL_FIELDS.displayName).toMatchObject({
