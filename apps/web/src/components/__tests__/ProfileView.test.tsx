@@ -154,16 +154,12 @@ describe("ProfileView", () => {
     expect(fetchMock).not.toHaveBeenCalled();
 
     expect(
-      screen.getByText(/global leaderboard placement/i),
+      screen.getByRole("heading", {
+        name: /sign in to join the global leaderboard/i,
+      }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/personal bests across easy\/medium\/hard/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/rolling 25-match history/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/synced settings across devices/i),
+      screen.getByText(/climb the global rankings/i),
     ).toBeInTheDocument();
 
     const githubBtn = screen.getByRole("button", {

@@ -95,29 +95,14 @@ function GuestSignInPrompt() {
       className="mx-auto flex w-full max-w-2xl flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8"
     >
       <div className="space-y-2">
-        <h2 className="text-lg font-semibold tracking-tight text-[var(--text)]">
-          Sign in to unlock your Typing Profile
+        <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
+          Sign in to join the Global Leaderboard
         </h2>
         <p className="text-sm leading-relaxed text-[var(--muted)]">
-          Create a free account with GitHub, Google, or email &amp; password to
-          save every sprint and track your progress across sessions.
+          Save your fastest sprints, climb the global rankings, and keep your
+          Personal Bests waiting every time you come back.
         </p>
       </div>
-
-      <ul className="grid grid-cols-1 gap-2.5 text-sm text-[var(--text)] sm:grid-cols-2">
-        <li className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 px-3.5 py-2.5">
-          Global Leaderboard placement
-        </li>
-        <li className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 px-3.5 py-2.5">
-          Personal Bests across Easy/Medium/Hard
-        </li>
-        <li className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 px-3.5 py-2.5">
-          Rolling 25-match history
-        </li>
-        <li className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/50 px-3.5 py-2.5">
-          Synced settings across devices
-        </li>
-      </ul>
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button

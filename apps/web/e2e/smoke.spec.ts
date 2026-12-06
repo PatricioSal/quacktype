@@ -237,7 +237,7 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await expect(guestPrompt).toBeVisible();
     await expect(
       guestPrompt.getByRole("heading", {
-        name: "Sign in to unlock your Typing Profile",
+        name: "Sign in to join the Global Leaderboard",
       }),
     ).toBeVisible();
     await expect(
