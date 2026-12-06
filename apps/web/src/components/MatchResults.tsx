@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { Ref } from "react";
 import {
   MIN_RANKED_ACCURACY_BPS,
@@ -256,9 +257,17 @@ export function MatchResults({
       ) : (
         <div
           role="note"
-          className="rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs text-[var(--muted)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs text-[var(--muted)]"
         >
-          Sign in to save your Personal Best to the Global Leaderboard
+          <span>
+            Sign in to save your Personal Best to the Global Leaderboard
+          </span>
+          <Link
+            href="/profile"
+            className="inline-flex shrink-0 items-center rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Sign in
+          </Link>
         </div>
       )}
 

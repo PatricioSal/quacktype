@@ -66,6 +66,8 @@ describe("MatchResults", () => {
     expect(panel).toHaveTextContent(
       /Sign in to save your Personal Best to the Global Leaderboard/i,
     );
+    const signInLink = screen.getByRole("link", { name: /^sign in$/i });
+    expect(signInLink).toHaveAttribute("href", "/profile");
     expect(panel).not.toHaveTextContent(/launching in Phase 2/i);
     expect(panel).toHaveTextContent(/ranked eligible/i);
     expect(panel).not.toHaveTextContent(/unranked/i);
