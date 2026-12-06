@@ -182,3 +182,16 @@ export type GuestIdentity = z.infer<typeof GuestIdentitySchema>;
 
 export const PlanSchema = z.enum(["free", "pro"]);
 export type Plan = z.infer<typeof PlanSchema>;
+
+export const UserRoleSchema = z.enum(["user", "admin"]);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+/**
+ * Returns true when an account is entitled to Pro features (either via paid
+ * Pro plan or staff/owner Admin role).
+ */
+export function hasProAccess(
+  identity: { plan?: Plan | null; role?: UserRole | null } | null | undefined,
+): boolean {
+  return identity?.plan === "pro" || identity?.role === "admin";
+}

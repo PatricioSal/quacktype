@@ -252,8 +252,20 @@ describe("Phase 2 API Schemas", () => {
         customPresets: [],
         displayName: "ProTyper_1",
         plan: "free",
+        role: "user",
       }),
-    ).toBeDefined();
+    ).toMatchObject({ plan: "free", role: "user" });
+
+    expect(
+      PreferencesResponseSchema.safeParse({
+        visualSettings: DEFAULT_VISUAL_SETTINGS,
+        activeLayout: DEFAULT_LAYOUT_CONFIG,
+        customPresets: [],
+        displayName: "ProTyper_1",
+        plan: "free",
+        role: "superadmin",
+      }).success,
+    ).toBe(false);
   });
 
   it("validates ProfileResponseSchema and nested DTOs", () => {
@@ -295,6 +307,7 @@ describe("Phase 2 API Schemas", () => {
         displayName: "SpeedyFox",
         image: "https://example.com/avatar.png",
         plan: "pro" as const,
+        role: "admin" as const,
       },
       stats,
       personalBests: [pb],

@@ -4,6 +4,7 @@ import {
   DisplayNameSchema,
   LayoutConfigSchema,
   PlanSchema,
+  UserRoleSchema,
   VisualSettingsSchema,
 } from "./settings";
 import { DifficultySchema, TelemetrySummarySchema } from "./telemetry";
@@ -116,6 +117,7 @@ export const PreferencesResponseSchema = z.object({
   customPresets: CustomPresetsArraySchema,
   displayName: z.string().min(1),
   plan: PlanSchema,
+  role: UserRoleSchema,
 });
 export type PreferencesResponse = z.infer<typeof PreferencesResponseSchema>;
 
@@ -160,6 +162,7 @@ export const ProfileResponseSchema = z.object({
     displayName: z.string().min(1),
     image: z.string().nullable(),
     plan: PlanSchema,
+    role: UserRoleSchema,
   }),
   stats: UserStatsDtoSchema,
   personalBests: z.array(PersonalBestDtoSchema),

@@ -15,7 +15,9 @@ import {
   PlanSchema,
   THEMES,
   ThemeIdSchema,
+  UserRoleSchema,
   VisualSettingsSchema,
+  hasProAccess,
 } from "../settings";
 
 describe("Theme registry and schemas", () => {
@@ -178,5 +180,18 @@ describe("Guest identity and plan schemas", () => {
     expect(PlanSchema.parse("free")).toBe("free");
     expect(PlanSchema.parse("pro")).toBe("pro");
     expect(PlanSchema.safeParse("enterprise").success).toBe(false);
+  });
+
+  it("validates UserRoleSchema and evaluates hasProAccess across plan and role combinations", () => {
+    expect(UserRoleSchema.parse("user")).toBe("user");
+    expect(UserRoleSchema.parse("admin")).toBe("admin");
+    expect(UserRoleSchema.safeParse("moderator").success).toBe(false);
+
+    expect(hasProAccess(null)).toBe(false);
+    expect(hasProAccess(undefined)).toBe(false);
+    expect(hasProAccess({ plan: "free", role: "user" })).toBe(false);
+    expect(hasProAccess({ plan: "pro", role: "user" })).toBe(true);
+    expect(hasProAccess({ plan: "free", role: "admin" })).toBe(true);
+    expect(hasProAccess({ plan: "pro", role: "admin" })).toBe(true);
   });
 });
