@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
+import { EmailAuthForm } from "@/components/EmailAuthForm";
 import { signIn, signOut, useAuthSession } from "@/lib/auth-client";
 
 export function AuthMenu() {
@@ -120,9 +121,9 @@ export function AuthMenu() {
           id={menuId}
           role="group"
           aria-label="Sign in providers"
-          className="absolute right-0 top-full z-50 mt-2 w-52 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg"
+          className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg"
         >
-          <p className="px-2 pb-1.5 text-[11px] font-medium text-[var(--muted)]">
+          <p className="pb-2 text-[11px] font-medium text-[var(--muted)]">
             Sign in to save scores &amp; rank
           </p>
           <div className="flex flex-col gap-1.5">
@@ -151,6 +152,14 @@ export function AuthMenu() {
               {authError}
             </p>
           ) : null}
+
+          <div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+            <span className="h-px flex-1 bg-[var(--border)]" aria-hidden="true" />
+            <span>or with email</span>
+            <span className="h-px flex-1 bg-[var(--border)]" aria-hidden="true" />
+          </div>
+
+          <EmailAuthForm compact onSuccess={() => setMenuOpen(false)} />
         </div>
       ) : null}
     </div>

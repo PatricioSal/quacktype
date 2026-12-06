@@ -11,6 +11,7 @@ import {
   type RecentMatchDto,
 } from "@typing-game/shared";
 import { signIn, useAuthSession } from "@/lib/auth-client";
+import { EmailAuthForm } from "@/components/EmailAuthForm";
 
 const DIFFICULTIES: readonly { id: Difficulty; label: string }[] = [
   { id: "easy", label: "Easy" },
@@ -98,8 +99,8 @@ function GuestSignInPrompt() {
           Sign in to unlock your Typing Profile
         </h2>
         <p className="text-sm leading-relaxed text-[var(--muted)]">
-          Create a free account with GitHub or Google to save every sprint and
-          track your progress across sessions.
+          Create a free account with GitHub, Google, or email &amp; password to
+          save every sprint and track your progress across sessions.
         </p>
       </div>
 
@@ -139,6 +140,12 @@ function GuestSignInPrompt() {
         >
           Solo Arena
         </Link>
+      </div>
+
+      <div className="border-t border-[var(--border)] pt-5">
+        <div className="mx-auto max-w-sm">
+          <EmailAuthForm />
+        </div>
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  EMAIL_PASSWORD_CONFIG,
   USER_ADDITIONAL_FIELDS,
   buildSocialProviders,
   buildTrustedOrigins,
@@ -95,6 +96,14 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
         GOOGLE_CLIENT_SECRET: "google-secret",
       }),
     ).toEqual({});
+  });
+
+  it("enables emailAndPassword authentication with 8-128 char password bounds", () => {
+    expect(EMAIL_PASSWORD_CONFIG).toEqual({
+      enabled: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+    });
   });
 
   it("configures plan and displayName additionalFields with input: false", () => {

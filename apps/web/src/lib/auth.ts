@@ -28,6 +28,12 @@ export interface SocialProvidersConfig {
   google?: SocialProviderCredentials;
 }
 
+export const EMAIL_PASSWORD_CONFIG = {
+  enabled: true,
+  minPasswordLength: 8,
+  maxPasswordLength: 128,
+} as const;
+
 export const USER_ADDITIONAL_FIELDS = {
   displayName: {
     type: "string",
@@ -154,6 +160,7 @@ function createAuthInstance(env: AuthEnv = readAuthEnv()) {
     secret,
     baseURL,
     trustedOrigins,
+    emailAndPassword: EMAIL_PASSWORD_CONFIG,
     database: drizzleAdapter(getDb(), {
       provider: "pg",
       schema: BETTER_AUTH_SCHEMA,

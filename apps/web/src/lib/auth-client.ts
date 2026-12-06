@@ -18,7 +18,7 @@ export const authClient = createAuthClient({
   plugins: [inferAdditionalFields<AuthInstance>()],
 });
 
-export const { useSession, signIn, signOut } = authClient;
+export const { useSession, signIn, signUp, signOut } = authClient;
 
 export interface AuthSessionState {
   user: AuthenticatedUser | null;

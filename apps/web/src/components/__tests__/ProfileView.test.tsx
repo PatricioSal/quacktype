@@ -16,11 +16,17 @@ const useAuthSessionMock = vi.fn<() => AuthSessionState>(() => ({
   isPending: false,
 }));
 const signInSocialMock = vi.fn().mockResolvedValue(undefined);
+const signInEmailMock = vi.fn().mockResolvedValue({ data: null, error: null });
+const signUpEmailMock = vi.fn().mockResolvedValue({ data: null, error: null });
 
 vi.mock("@/lib/auth-client", () => ({
   useAuthSession: () => useAuthSessionMock(),
   signIn: {
     social: (...args: unknown[]) => signInSocialMock(...args),
+    email: (...args: unknown[]) => signInEmailMock(...args),
+  },
+  signUp: {
+    email: (...args: unknown[]) => signUpEmailMock(...args),
   },
 }));
 
