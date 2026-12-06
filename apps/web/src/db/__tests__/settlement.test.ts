@@ -76,8 +76,10 @@ async function seedUser(
   });
 }
 
-describe("db/index lazy initialization (Review Focus #5)", () => {
+describe("db/index lazy initialization & static preview guard (Review Focus #5)", () => {
   const originalDatabaseUrl = process.env.DATABASE_URL;
+  const originalVercelEnv = process.env.VERCEL_ENV;
+  const originalStaticTestMode = process.env.STATIC_TEST_MODE;
 
   afterEach(() => {
     if (originalDatabaseUrl === undefined) {
@@ -85,20 +87,55 @@ describe("db/index lazy initialization (Review Focus #5)", () => {
     } else {
       process.env.DATABASE_URL = originalDatabaseUrl;
     }
+    if (originalVercelEnv === undefined) {
+      delete process.env.VERCEL_ENV;
+    } else {
+      process.env.VERCEL_ENV = originalVercelEnv;
+    }
+    if (originalStaticTestMode === undefined) {
+      delete process.env.STATIC_TEST_MODE;
+    } else {
+      process.env.STATIC_TEST_MODE = originalStaticTestMode;
+    }
     vi.resetModules();
   });
 
   it("imports db/index.ts without throwing when DATABASE_URL is absent, and throws descriptively only when getDb() is called", async () => {
     delete process.env.DATABASE_URL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.STATIC_TEST_MODE;
     vi.resetModules();
 
     const dbModule = await import("../index");
 
+    expect(dbModule.isStaticTestMode()).toBe(false);
     expect(dbModule.hasDatabaseUrl()).toBe(false);
     expect(() => dbModule.getDb()).toThrow(/DATABASE_URL/);
 
     process.env.DATABASE_URL = "postgresql://user:pass@localhost:5432/test";
     expect(dbModule.hasDatabaseUrl()).toBe(true);
+  });
+
+  it("disables DB access when VERCEL_ENV is preview or STATIC_TEST_MODE is true even if DATABASE_URL is set", async () => {
+    process.env.DATABASE_URL = "postgresql://user:pass@localhost:5432/test";
+    process.env.VERCEL_ENV = "preview";
+    delete process.env.STATIC_TEST_MODE;
+    vi.resetModules();
+
+    const dbModule = await import("../index");
+
+    expect(dbModule.isStaticTestMode()).toBe(true);
+    expect(dbModule.hasDatabaseUrl()).toBe(false);
+    expect(() => dbModule.getDb()).toThrow(/static testing mode/i);
+
+    process.env.VERCEL_ENV = "production";
+    expect(dbModule.isStaticTestMode()).toBe(false);
+    expect(dbModule.hasDatabaseUrl()).toBe(true);
+
+    process.env.STATIC_TEST_MODE = "true";
+    expect(dbModule.isStaticTestMode()).toBe(true);
+    expect(dbModule.hasDatabaseUrl()).toBe(false);
+    expect(() => dbModule.getDb()).toThrow(/static testing mode/i);
   });
 });
 
