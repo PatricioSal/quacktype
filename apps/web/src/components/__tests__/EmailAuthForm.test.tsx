@@ -46,6 +46,9 @@ describe("EmailAuthForm", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/at least 8 characters/i);
     expect(signInEmailMock).not.toHaveBeenCalled();
 
+    // Sign-in mode does not show or require the age/policy checkbox
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+
     // Valid credentials call signIn.email and invoke onSuccess
     fireEvent.change(screen.getByLabelText(/^password$/i), {
       target: { value: "supersecret123" },
@@ -80,11 +83,18 @@ describe("EmailAuthForm", () => {
     expect(alert).toHaveTextContent("Invalid email or password");
   });
 
-  it("switches to Create account mode, validates display name, and submits signUp.email", async () => {
+  it("switches to Create account mode, validates display name and age/policy checkbox, links to /terms and /privacy, and submits signUp.email", async () => {
     const onSuccess = vi.fn();
     render(<EmailAuthForm onSuccess={onSuccess} />);
 
     fireEvent.click(screen.getByRole("tab", { name: /create account/i }));
+
+    expect(
+      screen.getByRole("link", { name: /terms of service/i }),
+    ).toHaveAttribute("href", "/terms");
+    expect(
+      screen.getByRole("link", { name: /privacy policy/i }),
+    ).toHaveAttribute("href", "/privacy");
 
     const nameInput = screen.getByLabelText(/display name/i);
     fireEvent.change(nameInput, { target: { value: "x" } });
@@ -99,7 +109,19 @@ describe("EmailAuthForm", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/display name must be 2–20/i);
     expect(signUpEmailMock).not.toHaveBeenCalled();
 
+    // Valid display name, but checkbox still unchecked -> must reject locally
     fireEvent.change(nameInput, { target: { value: "  FastTyper_9  " } });
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /please confirm you meet the minimum age requirement and agree to the terms of service and privacy policy\./i,
+    );
+    expect(signUpEmailMock).not.toHaveBeenCalled();
+
+    // Check age/policy confirmation checkbox -> calls signUp.email
+    const policyCheckbox = screen.getByRole("checkbox");
+    fireEvent.click(policyCheckbox);
+    expect(policyCheckbox).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: /create account/i }));
 
     await waitFor(() =>

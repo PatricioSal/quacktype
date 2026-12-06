@@ -270,28 +270,46 @@ export function LeaderboardView() {
       {showGuestCta ? (
         <div
           role="note"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)]/50 px-4 py-3 text-xs text-[var(--muted)]"
+          className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)]/50 px-4 py-3 text-xs text-[var(--muted)]"
         >
-          <span>
-            Sign in with GitHub or Google to post your Personal Best to the
-            Global Leaderboard
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleSocialSignIn("github")}
-              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              GitHub
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSocialSignIn("google")}
-              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              Google
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Sign in with GitHub or Google to post your Personal Best to the
+              Global Leaderboard
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSocialSignIn("github")}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                GitHub
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSocialSignIn("google")}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                Google
+              </button>
+            </div>
           </div>
+          <p className="text-[11px] text-[var(--muted)]">
+            13+ (16+ in the EEA/UK) ·{" "}
+            <Link
+              href="/terms"
+              className="text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Terms
+            </Link>{" "}
+            /{" "}
+            <Link
+              href="/privacy"
+              className="text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Privacy Policy
+            </Link>
+          </p>
         </div>
       ) : null}
 

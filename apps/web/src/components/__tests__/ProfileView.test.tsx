@@ -18,6 +18,7 @@ const useAuthSessionMock = vi.fn<() => AuthSessionState>(() => ({
 const signInSocialMock = vi.fn().mockResolvedValue(undefined);
 const signInEmailMock = vi.fn().mockResolvedValue({ data: null, error: null });
 const signUpEmailMock = vi.fn().mockResolvedValue({ data: null, error: null });
+const signOutMock = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@/lib/auth-client", () => ({
   useAuthSession: () => useAuthSessionMock(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/auth-client", () => ({
   signUp: {
     email: (...args: unknown[]) => signUpEmailMock(...args),
   },
+  signOut: (...args: unknown[]) => signOutMock(...args),
 }));
 
 function makeProfileResponse(
@@ -136,6 +138,7 @@ describe("ProfileView", () => {
     vi.stubGlobal("fetch", fetchMock);
     useAuthSessionMock.mockReturnValue({ user: null, isPending: false });
     signInSocialMock.mockClear();
+    signOutMock.mockClear();
   });
 
   afterEach(() => {
@@ -177,6 +180,13 @@ describe("ProfileView", () => {
 
     const arenaLink = screen.getByRole("link", { name: /solo arena/i });
     expect(arenaLink).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /^terms$/i })).toHaveAttribute(
+      "href",
+      "/terms",
+    );
+    expect(
+      screen.getByRole("link", { name: /^privacy policy$/i }),
+    ).toHaveAttribute("href", "/privacy");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -358,5 +368,106 @@ describe("ProfileView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
+  });
+
+  it("supports self-service account deletion after typing DELETE and signs out cleanly", async () => {
+    useAuthSessionMock.mockReturnValue({
+      user: {
+        id: "user-1",
+        email: "ada@example.com",
+        displayName: "AdaLovelace",
+        image: null,
+        plan: "pro",
+      },
+      isPending: false,
+    });
+
+    fetchMock
+      .mockResolvedValueOnce(mockFetchJson(makeProfileResponse()))
+      .mockResolvedValueOnce(mockFetchJson({ deleted: true }, 200));
+
+    signOutMock.mockImplementationOnce(async () => {
+      useAuthSessionMock.mockReturnValue({ user: null, isPending: false });
+    });
+
+    const { rerender } = render(<ProfileView />);
+    expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
+
+    // Expand inline delete confirmation panel
+    fireEvent.click(screen.getByRole("button", { name: /^delete account$/i }));
+
+    const confirmBtn = screen.getByRole("button", {
+      name: /permanently delete account/i,
+    });
+    expect(confirmBtn).toBeDisabled();
+
+    const confirmInput = screen.getByLabelText(/type delete to confirm/i);
+    fireEvent.change(confirmInput, { target: { value: "delete" } });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(confirmInput, { target: { value: "DELETE" } });
+    expect(confirmBtn).toBeEnabled();
+
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe("/api/account");
+    expect(fetchMock.mock.calls[1]?.[1]).toEqual({
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmation: "DELETE" }),
+    });
+    await waitFor(() => {
+      expect(signOutMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Simulate session transitioning to signed-out after signOut() resolves
+    rerender(<ProfileView />);
+
+    expect(
+      await screen.findByText(/your account has been permanently deleted\./i),
+    ).toBeInTheDocument();
+    const returnLink = screen.getByRole("link", {
+      name: /return to solo arena/i,
+    });
+    expect(returnLink).toHaveAttribute("href", "/");
+  });
+
+  it("surfaces API errors inside the delete panel without wiping the profile view", async () => {
+    useAuthSessionMock.mockReturnValue({
+      user: {
+        id: "user-1",
+        email: "ada@example.com",
+        displayName: "AdaLovelace",
+        image: null,
+        plan: "pro",
+      },
+      isPending: false,
+    });
+
+    fetchMock
+      .mockResolvedValueOnce(mockFetchJson(makeProfileResponse()))
+      .mockResolvedValueOnce(
+        mockFetchJson({ error: "DATABASE_NOT_CONFIGURED" }, 503),
+      );
+
+    render(<ProfileView />);
+    expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^delete account$/i }));
+    fireEvent.change(screen.getByLabelText(/type delete to confirm/i), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /permanently delete account/i }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/DATABASE_NOT_CONFIGURED/i);
+    // Profile view remains visible and signOut was NOT called
+    expect(screen.getByText("AdaLovelace")).toBeInTheDocument();
+    expect(signOutMock).not.toHaveBeenCalled();
   });
 });

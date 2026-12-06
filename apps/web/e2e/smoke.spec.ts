@@ -263,4 +263,28 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await expect(soloLink).toHaveAttribute("href", "/");
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   });
+
+  test("5. Footer Legal Links Navigate to /privacy and /terms", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    const footer = page.getByRole("contentinfo");
+    await expect(footer).toBeVisible();
+    await expect(footer).toContainText(
+      /Guest mode stores settings locally · Accounts for ages 13\+/i,
+    );
+
+    await footer.getByRole("link", { name: "Privacy Policy" }).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Privacy Policy" }),
+    ).toBeVisible();
+
+    await footer.getByRole("link", { name: "Terms of Service" }).click();
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Terms of Service" }),
+    ).toBeVisible();
+  });
 });

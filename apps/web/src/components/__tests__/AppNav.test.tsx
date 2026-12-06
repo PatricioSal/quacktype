@@ -177,4 +177,35 @@ describe("AppNav", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Invalid origin");
   });
+
+  it("closes the Sign in dropdown when clicking legal links inside EmailAuthForm or on route change", () => {
+    usePathnameMock.mockReturnValue("/");
+
+    const { rerender } = render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    const signInButton = screen.getByRole("button", { name: /^sign in$/i });
+    fireEvent.click(signInButton);
+    expect(signInButton).toHaveAttribute("aria-expanded", "true");
+
+    // Switch to Create account tab and click Terms of Service link -> closes dropdown
+    fireEvent.click(screen.getByRole("tab", { name: /create account/i }));
+    fireEvent.click(screen.getByRole("link", { name: /terms of service/i }));
+    expect(signInButton).toHaveAttribute("aria-expanded", "false");
+
+    // Reopen and simulate route navigation -> closes dropdown via pathname effect
+    fireEvent.click(signInButton);
+    expect(signInButton).toHaveAttribute("aria-expanded", "true");
+
+    usePathnameMock.mockReturnValue("/privacy");
+    rerender(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+    expect(signInButton).toHaveAttribute("aria-expanded", "false");
+  });
 });

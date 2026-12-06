@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 import { DisplayNameSchema } from "@typing-game/shared";
 import { signIn, signUp } from "@/lib/auth-client";
@@ -10,6 +11,7 @@ const MAX_PASSWORD_LENGTH = 128;
 export interface EmailAuthFormProps {
   compact?: boolean;
   onSuccess?: () => void;
+  onNavigate?: () => void;
 }
 
 type AuthFormMode = "signin" | "signup";
@@ -21,17 +23,23 @@ type BetterAuthResult =
     }
   | undefined;
 
-export function EmailAuthForm({ compact = false, onSuccess }: EmailAuthFormProps) {
+export function EmailAuthForm({
+  compact = false,
+  onSuccess,
+  onNavigate,
+}: EmailAuthFormProps) {
   const [mode, setMode] = useState<AuthFormMode>("signin");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const nameId = useId();
   const emailId = useId();
   const passwordId = useId();
+  const policiesId = useId();
 
   function switchMode(nextMode: AuthFormMode) {
     setMode(nextMode);
@@ -68,6 +76,13 @@ export function EmailAuthForm({ compact = false, onSuccess }: EmailAuthFormProps
         return;
       }
       validatedName = parsedName.data;
+
+      if (!acceptedPolicies) {
+        setError(
+          "Please confirm you meet the minimum age requirement and agree to the Terms of Service and Privacy Policy.",
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -210,6 +225,43 @@ export function EmailAuthForm({ compact = false, onSuccess }: EmailAuthFormProps
           className={inputClass}
         />
       </div>
+
+      {mode === "signup" ? (
+        <div className="flex items-start gap-2 pt-0.5">
+          <input
+            id={policiesId}
+            name="acceptedPolicies"
+            type="checkbox"
+            required
+            checked={acceptedPolicies}
+            onChange={(event) => setAcceptedPolicies(event.target.checked)}
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border border-[var(--border)] bg-[var(--bg)] accent-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          />
+          <label
+            htmlFor={policiesId}
+            className="text-[11px] leading-snug text-[var(--muted)]"
+          >
+            I confirm I am at least 13 years old (16+ in the EEA/UK) and agree
+            to the{" "}
+            <Link
+              href="/terms"
+              onClick={() => onNavigate?.()}
+              className="text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link
+              href="/privacy"
+              onClick={() => onNavigate?.()}
+              className="text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </label>
+        </div>
+      ) : null}
 
       {error ? (
         <p

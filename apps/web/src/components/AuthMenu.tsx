@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
 import { signIn, signOut, useAuthSession } from "@/lib/auth-client";
 
 export function AuthMenu() {
+  const pathname = usePathname();
   const { guest } = usePreferences();
   const { user } = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -14,6 +16,10 @@ export function AuthMenu() {
   const [pendingProvider, setPendingProvider] = useState<"github" | "google" | null>(null);
   const menuId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -153,13 +159,38 @@ export function AuthMenu() {
             </p>
           ) : null}
 
+          <p className="mt-2 text-[10px] leading-snug text-[var(--muted)]">
+            By signing in, you confirm you are 13+ (16+ in the EEA/UK) and agree
+            to our{" "}
+            <Link
+              href="/terms"
+              onClick={() => setMenuOpen(false)}
+              className="text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link
+              href="/privacy"
+              onClick={() => setMenuOpen(false)}
+              className="text-[var(--accent)] underline-offset-2 hover:underline"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
+
           <div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
             <span className="h-px flex-1 bg-[var(--border)]" aria-hidden="true" />
             <span>or with email</span>
             <span className="h-px flex-1 bg-[var(--border)]" aria-hidden="true" />
           </div>
 
-          <EmailAuthForm compact onSuccess={() => setMenuOpen(false)} />
+          <EmailAuthForm
+            compact
+            onSuccess={() => setMenuOpen(false)}
+            onNavigate={() => setMenuOpen(false)}
+          />
         </div>
       ) : null}
     </div>

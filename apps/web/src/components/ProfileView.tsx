@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   ProfileResponseSchema,
   type Difficulty,
@@ -10,7 +10,7 @@ import {
   type ProfileResponse,
   type RecentMatchDto,
 } from "@typing-game/shared";
-import { signIn, useAuthSession } from "@/lib/auth-client";
+import { signIn, signOut, useAuthSession } from "@/lib/auth-client";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
 
 const DIFFICULTIES: readonly { id: Difficulty; label: string }[] = [
@@ -142,6 +142,25 @@ function GuestSignInPrompt() {
         </Link>
       </div>
 
+      <p className="text-xs leading-relaxed text-[var(--muted)]">
+        By signing in, you confirm you are 13+ (16+ in the EEA/UK) and agree to
+        our{" "}
+        <Link
+          href="/terms"
+          className="text-[var(--accent)] underline-offset-2 hover:underline"
+        >
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link
+          href="/privacy"
+          className="text-[var(--accent)] underline-offset-2 hover:underline"
+        >
+          Privacy Policy
+        </Link>
+        .
+      </p>
+
       <div className="border-t border-[var(--border)] pt-5">
         <div className="mx-auto max-w-sm">
           <EmailAuthForm />
@@ -164,13 +183,25 @@ export function ProfileView() {
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState<number>(0);
 
+  const [isDeleteOpen, setIsDeleteOpen] = useState<boolean>(false);
+  const [confirmInput, setConfirmInput] = useState<string>("");
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [accountDeleted, setAccountDeleted] = useState<boolean>(false);
+  const deleteConfirmId = useId();
+
   useEffect(() => {
     if (isSessionPending || !currentUserId) {
       setProfile(null);
       setIsLoading(false);
       setError(null);
+      setIsDeleteOpen(false);
+      setConfirmInput("");
+      setDeleteError(null);
       return;
     }
+
+    setAccountDeleted(false);
 
     const controller = new AbortController();
     setIsLoading(true);
@@ -222,6 +253,72 @@ export function ProfileView() {
       controller.abort();
     };
   }, [isSessionPending, currentUserId, reloadToken]);
+
+  async function handleConfirmDeleteAccount() {
+    if (confirmInput.trim() !== "DELETE" || isDeleting) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const response = await fetch("/api/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation: "DELETE" }),
+      });
+
+      if (!response.ok) {
+        let message = "Unable to delete account right now. Please try again.";
+        try {
+          const payload = (await response.json()) as { error?: unknown };
+          if (typeof payload.error === "string" && payload.error.trim()) {
+            message = `Unable to delete account (${payload.error}).`;
+          }
+        } catch {
+          // Ignore non-JSON error responses.
+        }
+        setDeleteError(message);
+        return;
+      }
+
+      await Promise.resolve(signOut()).catch(() => {
+        // Avoid unhandled rejections if session was already cleared by cascade.
+      });
+      setProfile(null);
+      setIsDeleteOpen(false);
+      setConfirmInput("");
+      setDeleteError(null);
+      setAccountDeleted(true);
+    } catch {
+      setDeleteError(
+        "Network error while deleting your account. Please try again.",
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  if (accountDeleted) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-col items-center justify-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-6 py-10 text-center"
+      >
+        <p className="text-sm font-medium text-[var(--text)]">
+          Your account has been permanently deleted.
+        </p>
+        <Link
+          href="/"
+          className="inline-flex items-center rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          Return to Solo Arena
+        </Link>
+      </div>
+    );
+  }
 
   if (isSessionPending) {
     return (
@@ -500,6 +597,106 @@ export function ProfileView() {
             </table>
           </div>
         )}
+      </section>
+
+      {/* 5. Account & Privacy */}
+      <section
+        aria-label="Account and privacy"
+        className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
+              Account &amp; Privacy
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--muted)]">
+              Review our{" "}
+              <Link
+                href="/privacy"
+                className="text-[var(--accent)] underline-offset-2 hover:underline"
+              >
+                Privacy Policy
+              </Link>{" "}
+              or permanently delete your Typing Arena account and all associated
+              data.
+            </p>
+          </div>
+
+          {!isDeleteOpen ? (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                setConfirmInput("");
+                setIsDeleteOpen(true);
+              }}
+              className="inline-flex items-center rounded-lg border border-[var(--error)]/40 bg-[var(--error)]/10 px-3.5 py-2 text-xs font-semibold text-[var(--error)] transition-colors hover:bg-[var(--error)]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--error)]"
+            >
+              Delete account
+            </button>
+          ) : null}
+        </div>
+
+        {isDeleteOpen ? (
+          <div className="space-y-4 rounded-lg border border-[var(--error)]/40 bg-[var(--error)]/5 p-4">
+            <p className="text-xs leading-relaxed text-[var(--text)]">
+              This action is permanent and cannot be undone. Your account
+              credentials, OAuth links, preferences, personal bests, leaderboard
+              rank, and match history will be permanently deleted.
+            </p>
+
+            <div className="max-w-xs space-y-1.5">
+              <label
+                htmlFor={deleteConfirmId}
+                className="block text-xs font-medium text-[var(--muted)]"
+              >
+                Type DELETE to confirm
+              </label>
+              <input
+                id={deleteConfirmId}
+                type="text"
+                autoComplete="off"
+                placeholder="DELETE"
+                value={confirmInput}
+                disabled={isDeleting}
+                onChange={(event) => setConfirmInput(event.target.value)}
+                className="w-full rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--error)]"
+              />
+            </div>
+
+            {deleteError ? (
+              <p
+                role="alert"
+                className="rounded border border-[var(--error)]/40 bg-[var(--error)]/10 px-3 py-2 text-xs text-[var(--error)]"
+              >
+                {deleteError}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={confirmInput.trim() !== "DELETE" || isDeleting}
+                onClick={() => void handleConfirmDeleteAccount()}
+                className="inline-flex items-center rounded-lg bg-[var(--error)] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--error)]"
+              >
+                {isDeleting ? "Deleting account…" : "Permanently delete account"}
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  setIsDeleteOpen(false);
+                  setConfirmInput("");
+                  setDeleteError(null);
+                }}
+                className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
     </div>
   );

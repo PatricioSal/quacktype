@@ -1,0 +1,206 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy — Typing Arena",
+  description:
+    "How Typing Arena handles guest preferences, optional account data, leaderboards, cookies, children's privacy, and self-service account deletion.",
+};
+
+function getSupportEmail(): string {
+  return (
+    process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() ||
+    "support@typingarena.example"
+  );
+}
+
+export default function PrivacyPage() {
+  const supportEmail = getSupportEmail();
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <article className="space-y-8">
+        <header className="space-y-2 border-b border-[var(--border)] pb-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)]">
+            Privacy Policy
+          </h1>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            Typing Arena is built to stay lightweight and transparent. You can
+            practice as a guest without creating an account, or sign in to save
+            your scores and settings.
+          </p>
+        </header>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            1. Guest Play
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            No account is required to play solo or multiplayer sprints. When you
+            play as a guest, your visual preferences (theme, font, text size,
+            caret style) and optional guest display name are stored solely in
+            your browser&apos;s <code className="text-[var(--text)]">localStorage</code>.
+            Zero personal data from guest sessions is stored in our database.
+          </p>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            2. Account Data Collected
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            If you choose to create an account, we store only the information
+            needed to run your profile and competitive rankings:
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--muted)]">
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Account &amp; authentication data:
+              </strong>{" "}
+              email address, display name, scrypt-hashed password (for email and
+              password accounts) or GitHub/Google OAuth account link, and
+              essential session cookies.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Synced preferences:
+              </strong>{" "}
+              your visual settings and layout configuration.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Gameplay statistics:
+              </strong>{" "}
+              lifetime totals (games played, average WPM, words typed,
+              multiplayer wins), Personal Bests per difficulty and mode, and a
+              rolling history of your last 25 completed matches.
+            </li>
+          </ul>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            3. Public Leaderboard Visibility
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            Your display name and ranked Personal Best scores appear publicly on
+            the{" "}
+            <Link
+              href="/leaderboard"
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              Leaderboard
+            </Link>
+            . Your email address is never displayed publicly on leaderboards or
+            in multiplayer lobbies.
+          </p>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            4. Infrastructure &amp; Subprocessors
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            Typing Arena relies on the following core infrastructure providers
+            to operate the service:
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--muted)]">
+            <li>
+              <strong className="font-medium text-[var(--text)]">Vercel</strong>{" "}
+              for web application hosting and delivery.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Neon Postgres
+              </strong>{" "}
+              for managed relational database storage.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Better Auth
+              </strong>{" "}
+              (open-source authentication library running within our
+              application, not a third-party SaaS subprocessor) for
+              authentication and session management.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                GitHub &amp; Google OAuth (optional)
+              </strong>{" "}
+              only if you choose to sign in with those providers.
+            </li>
+          </ul>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            5. Cookies &amp; Local Storage
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            We use essential session cookies to keep signed-in users
+            authenticated and browser{" "}
+            <code className="text-[var(--text)]">localStorage</code> to save
+            visual and guest preferences. We do not use third-party advertising
+            cookies or cross-site ad trackers.
+          </p>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            6. Children&apos;s Privacy (COPPA &amp; GDPR-K)
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            Typing Arena accounts are intended for users who are at least 13
+            years old (or at least 16 years old where required in the EEA and
+            UK). We do not knowingly collect personal data from children under
+            13. If you believe a child under the applicable age limit has
+            created an account, please contact us at{" "}
+            <a
+              href={`mailto:${supportEmail}`}
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              {supportEmail}
+            </a>{" "}
+            so we can promptly delete the account.
+          </p>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            7. Your Rights &amp; Account Deletion
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            You can permanently delete your account at any time from your{" "}
+            <Link
+              href="/profile"
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              Profile
+            </Link>{" "}
+            page. Self-service account deletion immediately and permanently
+            removes your user account, active sessions, linked OAuth or password
+            credentials, synced preferences, lifetime stats, public leaderboard
+            entries, and match history via cascading database deletion.
+          </p>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            For any privacy questions or data requests, contact{" "}
+            <a
+              href={`mailto:${supportEmail}`}
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              {supportEmail}
+            </a>
+            . You can also review our{" "}
+            <Link
+              href="/terms"
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              Terms of Service
+            </Link>
+            .
+          </p>
+        </section>
+      </article>
+    </main>
+  );
+}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fira_Code, Inter, JetBrains_Mono } from "next/font/google";
+import { AppFooter } from "@/components/AppFooter";
 import { AppNav } from "@/components/AppNav";
 import { PreferencesProvider } from "@/components/PreferencesProvider";
 import "./globals.css";
@@ -46,6 +47,7 @@ export default function RootLayout({
           <div className="flex min-h-screen flex-col">
             <AppNav />
             <div className="flex-1">{children}</div>
+            <AppFooter />
           </div>
         </PreferencesProvider>
       </body>
