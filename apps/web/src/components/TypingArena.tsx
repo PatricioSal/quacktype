@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -98,50 +97,6 @@ function generateFreshPrompt(
   return next;
 }
 
-function RaceTrackPreviewSlot({
-  position,
-}: {
-  position: Exclude<LayoutConfig["raceTrackPosition"], "hidden">;
-}) {
-  if (position === "inline-only") {
-    return (
-      <div
-        data-testid="race-track-preview-slot"
-        data-race-track-position={position}
-        className="flex items-center justify-between rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)]/60 px-3.5 py-2 text-xs text-[var(--muted)]"
-      >
-        <span>Inline rival cursors active (Multiplayer race view)</span>
-        <span className="font-mono text-[11px] text-[var(--accent)]">
-          inline-only
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <aside
-      aria-label="Race track layout preview slot"
-      data-testid="race-track-preview-slot"
-      data-race-track-position={position}
-      className="flex flex-col justify-between gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)]/60 p-4 text-xs text-[var(--muted)]"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-medium text-[var(--text)]">Race Track Slot</span>
-        <span className="rounded bg-[var(--surface-alt)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--accent)]">
-          {position}
-        </span>
-      </div>
-      <div className="space-y-1.5" aria-hidden="true">
-        <div className="h-1.5 w-3/4 rounded-full bg-[var(--accent)]/40" />
-        <div className="h-1.5 w-1/2 rounded-full bg-[var(--border)]" />
-      </div>
-      <p className="text-[11px] leading-relaxed">
-        Live rival progress bars render here during multiplayer races.
-      </p>
-    </aside>
-  );
-}
-
 /**
  * Keyboard-first Single Player Passage Sprint arena.
  * Mounts directly into a ready-to-type Free-Flow prompt with live 1-second telemetry.
@@ -151,8 +106,7 @@ export function TypingArena({
   initialDifficulty = "easy",
   onComplete,
 }: TypingArenaProps) {
-  const { visual, activeLayout, isPreviewingPro, cancelProPreview } =
-    usePreferences();
+  const { visual, activeLayout } = usePreferences();
   const { user } = useAuthSession();
 
   const [difficulty, setDifficulty] = useState<Difficulty>(initialDifficulty);
@@ -674,12 +628,6 @@ export function TypingArena({
   const wordCountLabel = `${typingState.words.length} words`;
   const showDifficultyHint = activeDifficultyMeta.hint !== wordCountLabel;
 
-  const raceTrackPreviewPosition =
-    isPreviewingPro && activeLayout.raceTrackPosition !== "hidden"
-      ? activeLayout.raceTrackPosition
-      : null;
-  const isRightRaceTrack = raceTrackPreviewPosition === "right";
-
   const caretTransitionClass = visual.smoothCaret
     ? "transition-all duration-100 ease-out"
     : "";
@@ -696,32 +644,6 @@ export function TypingArena({
       data-bucket-count={liveStats.bucketCount}
       className={`mx-auto flex w-full flex-col gap-6 ${BOX_WIDTH_CLASS[activeLayout.typingBoxWidth]}`}
     >
-      {isPreviewingPro ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs sm:text-sm"
-        >
-          <p className="font-medium text-[var(--text)]">
-            Previewing Pro Layout — Save in Settings or Exit Preview
-          </p>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/settings"
-              className="rounded-md border border-[var(--accent)]/50 bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--surface-alt)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              Settings
-            </Link>
-            <button
-              type="button"
-              onClick={cancelProPreview}
-              className="rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              Exit Preview
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {!isFinished ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
@@ -770,18 +692,7 @@ export function TypingArena({
         density={activeLayout.hudDensity}
       />
 
-      {raceTrackPreviewPosition !== null &&
-      raceTrackPreviewPosition !== "right" ? (
-        <RaceTrackPreviewSlot position={raceTrackPreviewPosition} />
-      ) : null}
-
-      <div
-        className={
-          isRightRaceTrack
-            ? "grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]"
-            : "flex flex-col gap-5"
-        }
-      >
+      <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-4">
           {isFinished ? (
             <MatchResults
@@ -1005,8 +916,6 @@ export function TypingArena({
             </div>
           ) : null}
         </div>
-
-        {isRightRaceTrack ? <RaceTrackPreviewSlot position="right" /> : null}
       </div>
     </div>
   );

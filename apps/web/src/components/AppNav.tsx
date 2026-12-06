@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AuthMenu } from "@/components/AuthMenu";
-import { usePreferences } from "@/components/PreferencesProvider";
 
 const NAV_ITEMS = [
   { href: "/", label: "Solo" },
@@ -17,7 +16,6 @@ const NAV_ITEMS = [
  */
 export function AppNav() {
   const pathname = usePathname();
-  const { isPreviewingPro } = usePreferences();
 
   return (
     <header className="border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm">
@@ -65,12 +63,6 @@ export function AppNav() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {isPreviewingPro ? (
-            <span className="hidden sm:inline-flex items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--accent)]">
-              Pro Preview
-            </span>
-          ) : null}
-
           <AuthMenu />
         </div>
       </nav>

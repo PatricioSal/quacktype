@@ -18,10 +18,12 @@ import {
   LayoutConfigSchema,
   PreferencesResponseSchema,
   VisualSettingsSchema,
+  hasProAccess,
   type GuestIdentity,
   type LayoutConfig,
   type Plan,
   type PreferencesUpdateRequest,
+  type UserRole,
   type VisualSettings,
 } from "@typing-game/shared";
 import { useAuthSession } from "../lib/auth-client";
@@ -41,16 +43,13 @@ export interface PreferencesContextValue {
   updateVisual: (patch: Partial<VisualSettings>) => void;
   layout: LayoutConfig;
   activeLayout: LayoutConfig;
-  previewLayout: LayoutConfig | null;
-  isPreviewingPro: boolean;
-  startProPreview: () => void;
-  updatePreviewLayout: (patch: Partial<LayoutConfig>) => void;
-  cancelProPreview: () => void;
   selectFreePreset: (presetId: "minimal" | "arena") => void;
   saveCustomLayout: (
     layoutToSave: LayoutConfig,
   ) => Promise<{ ok: boolean; error?: string }>;
   plan: Plan;
+  role: UserRole;
+  canCustomizeLayout: boolean;
 }
 
 const SSR_SAFE_GUEST: GuestIdentity = {
@@ -59,6 +58,20 @@ const SSR_SAFE_GUEST: GuestIdentity = {
 };
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
+
+function isBuiltInFreeLayout(candidate: LayoutConfig): boolean {
+  if (candidate.presetId !== "minimal" && candidate.presetId !== "arena") {
+    return false;
+  }
+  const preset = BUILT_IN_LAYOUT_PRESETS[candidate.presetId];
+  return (
+    candidate.raceTrackPosition === preset.raceTrackPosition &&
+    candidate.typingBoxWidth === preset.typingBoxWidth &&
+    candidate.sparklinePosition === preset.sparklinePosition &&
+    candidate.rivalDisplay === preset.rivalDisplay &&
+    candidate.hudDensity === preset.hudDensity
+  );
+}
 
 /**
  * Provides hydration-safe persisted visual, layout, and identity preferences.
@@ -70,18 +83,21 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [guest, setGuest] = useState<GuestIdentity>(SSR_SAFE_GUEST);
   const [visual, setVisual] = useState<VisualSettings>(DEFAULT_VISUAL_SETTINGS);
   const [layout, setLayout] = useState<LayoutConfig>(DEFAULT_LAYOUT_CONFIG);
-  const [previewLayout, setPreviewLayout] = useState<LayoutConfig | null>(null);
   const [serverPlan, setServerPlan] = useState<Plan | null>(null);
+  const [serverRole, setServerRole] = useState<UserRole | null>(null);
 
   const visualRef = useRef<VisualSettings>(visual);
   const layoutRef = useRef<LayoutConfig>(layout);
-  const previewLayoutRef = useRef<LayoutConfig | null>(previewLayout);
   const userIdRef = useRef<string | null>(user?.id ?? null);
   const mutationVersionRef = useRef(0);
 
   userIdRef.current = user?.id ?? null;
 
   const plan: Plan = user ? (serverPlan ?? user.plan) : "free";
+  const role: UserRole = user ? (serverRole ?? user.role) : "user";
+  const canCustomizeLayout = hasProAccess({ plan, role });
+  const canCustomizeLayoutRef = useRef<boolean>(canCustomizeLayout);
+  canCustomizeLayoutRef.current = canCustomizeLayout;
 
   useEffect(() => {
     const hydratedGuest = loadGuestIdentity();
@@ -100,6 +116,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const userId = user?.id ?? null;
     if (!userId) {
       setServerPlan(null);
+      setServerRole(null);
       return;
     }
 
@@ -137,6 +154,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         setVisual(parsed.data.visualSettings);
         setLayout(parsed.data.activeLayout);
         setServerPlan(parsed.data.plan);
+        setServerRole(parsed.data.role);
 
         saveVisualSettings(parsed.data.visualSettings);
         saveLayoutConfig(parsed.data.activeLayout);
@@ -212,36 +230,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [syncPreferencesToServer],
   );
 
-  const startProPreview = useCallback(() => {
-    const initial = previewLayoutRef.current ?? { ...layoutRef.current };
-    previewLayoutRef.current = initial;
-    setPreviewLayout(initial);
-  }, []);
-
-  const updatePreviewLayout = useCallback((patch: Partial<LayoutConfig>) => {
-    const base = previewLayoutRef.current ?? layoutRef.current;
-    const next = LayoutConfigSchema.parse({
-      ...base,
-      ...patch,
-      presetId: patch.presetId ?? "custom",
-    });
-    previewLayoutRef.current = next;
-    setPreviewLayout(next);
-  }, []);
-
-  const cancelProPreview = useCallback(() => {
-    previewLayoutRef.current = null;
-    setPreviewLayout(null);
-  }, []);
-
   const selectFreePreset = useCallback(
     (presetId: "minimal" | "arena") => {
       const preset = { ...BUILT_IN_LAYOUT_PRESETS[presetId] };
       mutationVersionRef.current += 1;
       layoutRef.current = preset;
-      previewLayoutRef.current = null;
       setLayout(preset);
-      setPreviewLayout(null);
       saveLayoutConfig(preset);
       syncPreferencesToServer({ activeLayout: preset });
     },
@@ -257,10 +251,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         presetId: "custom",
       });
 
-      if (!userIdRef.current || typeof fetch !== "function") {
+      if (
+        !userIdRef.current ||
+        !canCustomizeLayoutRef.current ||
+        typeof fetch !== "function"
+      ) {
         return {
           ok: false,
-          error: "Sign in with a Pro account to save custom layouts.",
+          error: "Pro membership required to save custom layouts.",
         };
       }
 
@@ -286,9 +284,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
         mutationVersionRef.current += 1;
         layoutRef.current = normalized;
-        previewLayoutRef.current = null;
         setLayout(normalized);
-        setPreviewLayout(null);
         saveLayoutConfig(normalized);
 
         return { ok: true };
@@ -302,8 +298,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const isPreviewingPro = previewLayout !== null;
-  const activeLayout = previewLayout ?? layout;
+  // Guard against tampered or stale localStorage custom layouts when not entitled to Pro.
+  const activeLayout =
+    canCustomizeLayout || isBuiltInFreeLayout(layout)
+      ? layout
+      : DEFAULT_LAYOUT_CONFIG;
 
   const value = useMemo<PreferencesContextValue>(
     () => ({
@@ -311,32 +310,25 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       updateGuestName,
       visual,
       updateVisual,
-      layout,
+      layout: activeLayout,
       activeLayout,
-      previewLayout,
-      isPreviewingPro,
-      startProPreview,
-      updatePreviewLayout,
-      cancelProPreview,
       selectFreePreset,
       saveCustomLayout,
       plan,
+      role,
+      canCustomizeLayout,
     }),
     [
       guest,
       updateGuestName,
       visual,
       updateVisual,
-      layout,
       activeLayout,
-      previewLayout,
-      isPreviewingPro,
-      startProPreview,
-      updatePreviewLayout,
-      cancelProPreview,
       selectFreePreset,
       saveCustomLayout,
       plan,
+      role,
+      canCustomizeLayout,
     ],
   );
 
@@ -348,7 +340,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Returns the current user preferences, theme actions, and Pro layout preview controls.
+ * Returns the current user preferences, theme actions, and layout entitlement state.
  */
 export function usePreferences(): PreferencesContextValue {
   const ctx = useContext(PreferencesContext);

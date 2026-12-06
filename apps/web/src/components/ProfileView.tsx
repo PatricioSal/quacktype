@@ -383,6 +383,11 @@ export function ProfileView() {
             <h2 className="truncate text-lg font-semibold tracking-tight text-[var(--text)]">
               {profile.user.displayName}
             </h2>
+            {profile.user.role === "admin" ? (
+              <span className="inline-flex items-center rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/15 px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
+                Admin
+              </span>
+            ) : null}
             <span
               className={
                 profile.user.plan === "pro"

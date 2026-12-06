@@ -181,6 +181,7 @@ describe("LeaderboardView", () => {
         displayName: "MeTypist",
         image: null,
         plan: "free",
+        role: "user",
       },
       isPending: false,
     });

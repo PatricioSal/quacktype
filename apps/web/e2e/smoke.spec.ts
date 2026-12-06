@@ -113,7 +113,7 @@ test.describe("Production no-DB E2E smoke suite", () => {
     ).toHaveCount(0);
   });
 
-  test("2. Settings Live Text Preview & Pro Layout Entitlement Modal (/settings)", async ({
+  test("2. Settings Live Text Preview & Locked Pro Layout Controls (/settings)", async ({
     page,
   }) => {
     await page.goto("/settings");
@@ -152,44 +152,33 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await expect(textPreview).toContainText("underline caret");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "nord");
 
-    // Enter Pro Layout preview sandbox and modify custom layout controls.
-    await page.getByRole("button", { name: "Preview Pro Layout" }).click();
-    await expect(page.getByText(/Pro Preview Sandbox active/i)).toBeVisible();
-
-    await page
-      .getByRole("group", { name: "Race track position" })
-      .getByRole("button", { name: "Right" })
-      .click();
-    await page
-      .getByRole("group", { name: "Typing box width" })
-      .getByRole("button", { name: "Wide" })
-      .click();
-    await page
-      .getByRole("group", { name: "HUD density" })
-      .getByRole("button", { name: "Detailed" })
-      .click();
+    // Built-in free presets work cleanly for guests.
+    const presetGroup = page.getByRole("group", { name: "Built-in presets" });
+    await presetGroup.getByRole("button", { name: /Arena/i }).click();
 
     const wireframe = page.getByTestId("layout-wireframe-preview");
-    await expect(wireframe).toHaveAttribute("data-preview-race-track", "right");
+    await expect(wireframe).toHaveAttribute("data-preview-preset", "arena");
     await expect(wireframe).toHaveAttribute("data-preview-box-width", "wide");
     await expect(wireframe).toHaveAttribute(
       "data-preview-hud-density",
       "detailed",
     );
 
-    // Click Save Custom Layout and verify entitlement modal opens cleanly.
-    await page.getByRole("button", { name: "Save Custom Layout" }).click();
-    const modal = page.getByRole("dialog", {
-      name: "Pro Layout — Coming Soon",
-    });
-    await expect(modal).toBeVisible();
-
-    // Exit preview from modal and confirm sandbox closes cleanly.
-    await modal.getByRole("button", { name: "Exit Preview" }).click();
-    await expect(modal).toBeHidden();
+    // Pro Preview Mode is removed and modular custom controls remain locked for guests.
     await expect(
       page.getByRole("button", { name: "Preview Pro Layout" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Save Custom Layout" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(/Pro Required for Custom Layouts/i),
     ).toBeVisible();
+    await expect(
+      page
+        .getByRole("group", { name: "Race track position" })
+        .getByRole("button", { name: "Right" }),
+    ).toBeDisabled();
   });
 
   test("3. Global Leaderboard Graceful No-DB Mode (/leaderboard)", async ({

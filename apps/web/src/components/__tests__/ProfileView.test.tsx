@@ -42,6 +42,7 @@ function makeProfileResponse(
       displayName: "AdaLovelace",
       image: null,
       plan: "pro",
+      role: "user",
     },
     stats: {
       gamesPlayed: 42,
@@ -198,6 +199,7 @@ describe("ProfileView", () => {
         displayName: "AdaLovelace",
         image: null,
         plan: "pro",
+        role: "user",
       },
       isPending: false,
     });
@@ -287,6 +289,7 @@ describe("ProfileView", () => {
         displayName: "NewPlayer",
         image: null,
         plan: "free",
+        role: "user",
       },
       isPending: false,
     });
@@ -300,6 +303,7 @@ describe("ProfileView", () => {
             displayName: "NewPlayer",
             image: null,
             plan: "free",
+            role: "admin",
           },
           stats: {
             gamesPlayed: 0,
@@ -320,6 +324,7 @@ describe("ProfileView", () => {
         /no completed matches yet — run a sprint to start your history!/i,
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/^Admin$/i)).toBeInTheDocument();
     expect(screen.getByText(/^Free$/i)).toBeInTheDocument();
 
     const startLink = screen.getByRole("link", { name: /go to solo arena/i });
@@ -334,6 +339,7 @@ describe("ProfileView", () => {
         displayName: "AdaLovelace",
         image: null,
         plan: "free",
+        role: "user",
       },
       isPending: false,
     });
@@ -378,6 +384,7 @@ describe("ProfileView", () => {
         displayName: "AdaLovelace",
         image: null,
         plan: "pro",
+        role: "user",
       },
       isPending: false,
     });
@@ -443,6 +450,7 @@ describe("ProfileView", () => {
         displayName: "AdaLovelace",
         image: null,
         plan: "pro",
+        role: "user",
       },
       isPending: false,
     });

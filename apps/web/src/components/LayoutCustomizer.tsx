@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   BUILT_IN_LAYOUT_PRESETS,
+  LayoutConfigSchema,
   type LayoutConfig,
 } from "@typing-game/shared";
 import { usePreferences } from "./PreferencesProvider";
@@ -135,10 +136,10 @@ function SegmentedControl<T extends string>({
 
 function WireframePreview({
   layout,
-  isPreviewingPro,
+  hasUnsavedDraft,
 }: {
   layout: LayoutConfig;
-  isPreviewingPro: boolean;
+  hasUnsavedDraft: boolean;
 }) {
   const showSideColumn =
     layout.raceTrackPosition === "right" || layout.sparklinePosition === "sidebar";
@@ -167,7 +168,7 @@ function WireframePreview({
               Live Arena Wireframe
             </span>
             <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--accent)]">
-              {isPreviewingPro ? "Preview · Custom" : layout.presetId}
+              {hasUnsavedDraft ? "Unsaved · Custom" : layout.presetId}
             </span>
           </div>
           <span className="font-mono text-[10px] text-[var(--muted)]">
@@ -344,9 +345,9 @@ function WireframePreview({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
         <span className="text-[11px] text-[var(--muted)]">
-          {isPreviewingPro
-            ? "Preview carries over to Solo Arena."
-            : "Try this layout live right now."}
+          {hasUnsavedDraft
+            ? "Save to apply this custom layout in Solo Arena."
+            : "Try your saved layout live right now."}
         </span>
         <Link
           href="/"
@@ -360,70 +361,51 @@ function WireframePreview({
 }
 
 /**
- * Modular layout preset switcher and Pro Layout Customizer with an interactive
- * live preview sandbox and accessible entitlement gate modal.
+ * Modular layout preset switcher and Pro Layout Customizer.
+ * Free users and guests can switch between built-in presets while custom controls
+ * remain locked; Pro members and Admins unlock direct editing and persistence.
  */
 export function LayoutCustomizer() {
   const {
     layout,
     activeLayout,
-    isPreviewingPro,
-    startProPreview,
-    updatePreviewLayout,
-    cancelProPreview,
     selectFreePreset,
     saveCustomLayout,
-    plan,
+    role,
+    canCustomizeLayout,
   } = usePreferences();
 
-  const [isProModalOpen, setIsProModalOpen] = useState(false);
+  const [draftLayout, setDraftLayout] = useState<LayoutConfig | null>(null);
   const [isSavingCustomLayout, setIsSavingCustomLayout] = useState(false);
   const [saveStatus, setSaveStatus] = useState<{
     type: "saved" | "error";
     message: string;
   } | null>(null);
-  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
-  const keepPreviewingRef = useRef<HTMLButtonElement | null>(null);
 
-  const canEditCustom = plan === "pro" || isPreviewingPro;
+  const displayedLayout = canCustomizeLayout
+    ? (draftLayout ?? activeLayout)
+    : activeLayout;
+  const hasUnsavedDraft = canCustomizeLayout && draftLayout !== null;
 
-  const closeModal = useCallback(() => {
-    setIsProModalOpen(false);
-    saveButtonRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (!isProModalOpen) {
-      return;
-    }
-
-    keepPreviewingRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeModal();
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isProModalOpen, closeModal]);
+  const badgeLabel =
+    role === "admin"
+      ? "Admin · Full Access"
+      : canCustomizeLayout
+        ? "Pro Plan"
+        : "Free Plan";
 
   const handleSaveCustomLayout = async () => {
-    if (plan !== "pro") {
-      setIsProModalOpen(true);
+    if (!canCustomizeLayout) {
       return;
     }
 
     setIsSavingCustomLayout(true);
     setSaveStatus(null);
-    const result = await saveCustomLayout(activeLayout);
+    const result = await saveCustomLayout(displayedLayout);
     setIsSavingCustomLayout(false);
 
     if (result.ok) {
+      setDraftLayout(null);
       setSaveStatus({ type: "saved", message: "Custom layout saved." });
     } else {
       setSaveStatus({
@@ -433,24 +415,28 @@ export function LayoutCustomizer() {
     }
   };
 
-  const handleUpdatePreviewLayout = (patch: Partial<LayoutConfig>) => {
+  const handleUpdateDraftLayout = (patch: Partial<LayoutConfig>) => {
+    if (!canCustomizeLayout) {
+      return;
+    }
     setSaveStatus(null);
-    updatePreviewLayout(patch);
+    const next = LayoutConfigSchema.parse({
+      ...displayedLayout,
+      ...patch,
+      presetId: patch.presetId ?? "custom",
+    });
+    setDraftLayout(next);
   };
 
   const handleSelectFreePreset = (presetId: "minimal" | "arena") => {
     setSaveStatus(null);
+    setDraftLayout(null);
     selectFreePreset(presetId);
   };
 
-  const handleCancelProPreview = () => {
+  const handleResetDraft = () => {
     setSaveStatus(null);
-    cancelProPreview();
-  };
-
-  const handleExitPreviewFromModal = () => {
-    setIsProModalOpen(false);
-    handleCancelProPreview();
+    setDraftLayout(null);
   };
 
   return (
@@ -468,20 +454,20 @@ export function LayoutCustomizer() {
               Modular Layout Customizer
             </h2>
             <span className="inline-flex items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-              {plan === "pro" ? "Pro Plan" : "Free Plan · Pro Sandbox"}
+              {badgeLabel}
             </span>
           </div>
           <p className="mt-1 text-xs text-[var(--muted)]">
-            Switch between 2 built-in free presets or preview all 5 modular Pro
-            layout controls live.
+            {canCustomizeLayout
+              ? "Switch between built-in presets or customize all 5 modular layout controls and save."
+              : "Switch between 2 built-in free presets. Custom modular layout controls are reserved for Pro members."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {plan === "pro" ? (
+          {canCustomizeLayout ? (
             <>
               <button
-                ref={saveButtonRef}
                 type="button"
                 disabled={isSavingCustomLayout}
                 onClick={() => void handleSaveCustomLayout()}
@@ -489,43 +475,21 @@ export function LayoutCustomizer() {
               >
                 {isSavingCustomLayout ? "Saving…" : "Save Custom Layout"}
               </button>
-              {isPreviewingPro ? (
+              {hasUnsavedDraft ? (
                 <button
                   type="button"
                   disabled={isSavingCustomLayout}
-                  onClick={handleCancelProPreview}
+                  onClick={handleResetDraft}
                   className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Exit Preview
+                  Reset Changes
                 </button>
               ) : null}
             </>
-          ) : !isPreviewingPro ? (
-            <button
-              type="button"
-              onClick={startProPreview}
-              className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            >
-              Preview Pro Layout
-            </button>
           ) : (
-            <>
-              <button
-                ref={saveButtonRef}
-                type="button"
-                onClick={() => void handleSaveCustomLayout()}
-                className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Save Custom Layout
-              </button>
-              <button
-                type="button"
-                onClick={handleCancelProPreview}
-                className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Exit Preview
-              </button>
-            </>
+            <span className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--muted)]">
+              Pro Required for Custom Layouts
+            </span>
           )}
         </div>
       </div>
@@ -541,18 +505,6 @@ export function LayoutCustomizer() {
           }
         >
           {saveStatus.message}
-        </div>
-      ) : null}
-
-      {isPreviewingPro && plan !== "pro" ? (
-        <div
-          role="status"
-          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs text-[var(--text)]"
-        >
-          <span>
-            <strong>Pro Preview Sandbox active</strong> — experimenting live
-            without overwriting your saved free preset ({layout.presetId}).
-          </span>
         </div>
       ) : null}
 
@@ -577,7 +529,7 @@ export function LayoutCustomizer() {
         >
           {BUILT_IN_PRESET_CARDS.map((preset) => {
             const config = BUILT_IN_LAYOUT_PRESETS[preset.id];
-            const isSelected = !isPreviewingPro && layout.presetId === preset.id;
+            const isSelected = !hasUnsavedDraft && layout.presetId === preset.id;
             return (
               <button
                 key={preset.id}
@@ -614,17 +566,13 @@ export function LayoutCustomizer() {
             <h3 className="text-sm font-medium text-[var(--text)]">
               Modular Layout Controls
             </h3>
-            {!canEditCustom ? (
-              <span className="text-[11px] text-[var(--muted)]">
-                Click &ldquo;Preview Pro Layout&rdquo; to unlock
-              </span>
-            ) : plan === "pro" ? (
+            {canCustomizeLayout ? (
               <span className="text-[11px] font-medium text-[var(--accent)]">
-                Pro Controls Unlocked
+                {role === "admin" ? "Admin Controls Unlocked" : "Pro Controls Unlocked"}
               </span>
             ) : (
-              <span className="text-[11px] font-medium text-[var(--accent)]">
-                Interactive Sandbox Unlocked
+              <span className="text-[11px] text-[var(--muted)]">
+                Pro membership required
               </span>
             )}
           </div>
@@ -633,134 +581,58 @@ export function LayoutCustomizer() {
             <SegmentedControl
               label="Race track position"
               options={RACE_TRACK_OPTIONS}
-              value={activeLayout.raceTrackPosition}
-              disabled={!canEditCustom}
+              value={displayedLayout.raceTrackPosition}
+              disabled={!canCustomizeLayout}
               onChange={(raceTrackPosition) =>
-                handleUpdatePreviewLayout({ raceTrackPosition })
+                handleUpdateDraftLayout({ raceTrackPosition })
               }
             />
 
             <SegmentedControl
               label="Typing box width"
               options={BOX_WIDTH_OPTIONS}
-              value={activeLayout.typingBoxWidth}
-              disabled={!canEditCustom}
+              value={displayedLayout.typingBoxWidth}
+              disabled={!canCustomizeLayout}
               onChange={(typingBoxWidth) =>
-                handleUpdatePreviewLayout({ typingBoxWidth })
+                handleUpdateDraftLayout({ typingBoxWidth })
               }
             />
 
             <SegmentedControl
               label="Sparkline position"
               options={SPARKLINE_OPTIONS}
-              value={activeLayout.sparklinePosition}
-              disabled={!canEditCustom}
+              value={displayedLayout.sparklinePosition}
+              disabled={!canCustomizeLayout}
               onChange={(sparklinePosition) =>
-                handleUpdatePreviewLayout({ sparklinePosition })
+                handleUpdateDraftLayout({ sparklinePosition })
               }
             />
 
             <SegmentedControl
               label="Rival display"
               options={RIVAL_DISPLAY_OPTIONS}
-              value={activeLayout.rivalDisplay}
-              disabled={!canEditCustom}
+              value={displayedLayout.rivalDisplay}
+              disabled={!canCustomizeLayout}
               onChange={(rivalDisplay) =>
-                handleUpdatePreviewLayout({ rivalDisplay })
+                handleUpdateDraftLayout({ rivalDisplay })
               }
             />
 
             <SegmentedControl
               label="HUD density"
               options={HUD_DENSITY_OPTIONS}
-              value={activeLayout.hudDensity}
-              disabled={!canEditCustom}
-              onChange={(hudDensity) =>
-                handleUpdatePreviewLayout({ hudDensity })
-              }
+              value={displayedLayout.hudDensity}
+              disabled={!canCustomizeLayout}
+              onChange={(hudDensity) => handleUpdateDraftLayout({ hudDensity })}
             />
           </div>
         </div>
 
         <WireframePreview
-          layout={activeLayout}
-          isPreviewingPro={isPreviewingPro}
+          layout={displayedLayout}
+          hasUnsavedDraft={hasUnsavedDraft}
         />
       </div>
-
-      {/* Accessible Pro Entitlement Modal */}
-      {isProModalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              closeModal();
-            }
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pro-layout-modal-title"
-            aria-describedby="pro-layout-modal-description"
-            className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <span className="inline-flex items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-                  Pro Tier · Phase 2
-                </span>
-                <h3
-                  id="pro-layout-modal-title"
-                  className="mt-2.5 text-lg font-semibold tracking-tight text-[var(--text)]"
-                >
-                  Pro Layout — Coming Soon
-                </h3>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={closeModal}
-                className="rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-2 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p
-              id="pro-layout-modal-description"
-              className="mt-3 text-sm leading-relaxed text-[var(--muted)]"
-            >
-              Persisting custom modular layouts and saving up to{" "}
-              <strong className="font-medium text-[var(--text)]">
-                5 named presets
-              </strong>{" "}
-              across devices is part of the upcoming Pro tier. Your saved free
-              preset remains untouched, and you can continue testing your
-              previewed layout right now in the Solo Arena.
-            </p>
-
-            <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={handleExitPreviewFromModal}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Exit Preview
-              </button>
-              <button
-                ref={keepPreviewingRef}
-                type="button"
-                onClick={closeModal}
-                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Keep Previewing
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }

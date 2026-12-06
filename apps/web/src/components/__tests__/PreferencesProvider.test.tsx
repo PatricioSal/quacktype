@@ -15,6 +15,8 @@ function Harness() {
   return (
     <div>
       <span data-testid="plan">{prefs.plan}</span>
+      <span data-testid="role">{prefs.role}</span>
+      <span data-testid="can-customize">{String(prefs.canCustomizeLayout)}</span>
       <span data-testid="theme">{prefs.visual.theme}</span>
       <span data-testid="font">{prefs.visual.fontFamily}</span>
       <span data-testid="size">{prefs.visual.fontSize}</span>
@@ -22,7 +24,6 @@ function Harness() {
       <span data-testid="layout-preset">{prefs.layout.presetId}</span>
       <span data-testid="active-width">{prefs.activeLayout.typingBoxWidth}</span>
       <span data-testid="active-preset">{prefs.activeLayout.presetId}</span>
-      <span data-testid="is-previewing">{String(prefs.isPreviewingPro)}</span>
 
       <button
         type="button"
@@ -31,18 +32,6 @@ function Harness() {
         }
       >
         Set Nord
-      </button>
-      <button type="button" onClick={() => prefs.startProPreview()}>
-        Start Preview
-      </button>
-      <button
-        type="button"
-        onClick={() => prefs.updatePreviewLayout({ typingBoxWidth: "narrow" })}
-      >
-        Narrow Preview
-      </button>
-      <button type="button" onClick={() => prefs.cancelProPreview()}>
-        Cancel Preview
       </button>
       <button type="button" onClick={() => prefs.selectFreePreset("arena")}>
         Select Arena
@@ -75,6 +64,8 @@ describe("PreferencesProvider", () => {
     );
 
     expect(screen.getByTestId("plan")).toHaveTextContent("free");
+    expect(screen.getByTestId("role")).toHaveTextContent("user");
+    expect(screen.getByTestId("can-customize")).toHaveTextContent("false");
     expect(screen.getByTestId("theme")).toHaveTextContent(DEFAULT_VISUAL_SETTINGS.theme);
     expect(document.documentElement.dataset.theme).toBe("obsidian");
     expect(document.documentElement.dataset.font).toBe("jetbrains-mono");
@@ -93,39 +84,30 @@ describe("PreferencesProvider", () => {
     expect(stored.theme).toBe("nord");
   });
 
-  it("supports Pro layout preview edits without mutating saved layout and restores on cancel", () => {
+  it("sanitizes tampered localStorage custom layouts back to default free preset for guests/free users", () => {
+    localStorage.setItem(
+      STORAGE_KEYS.layout,
+      JSON.stringify({
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        presetId: "custom",
+        typingBoxWidth: "narrow",
+        raceTrackPosition: "right",
+      }),
+    );
+
     render(
       <PreferencesProvider>
         <Harness />
       </PreferencesProvider>,
     );
 
-    expect(screen.getByTestId("is-previewing")).toHaveTextContent("false");
+    expect(screen.getByTestId("can-customize")).toHaveTextContent("false");
+    expect(screen.getByTestId("active-preset")).toHaveTextContent(
+      DEFAULT_LAYOUT_CONFIG.presetId,
+    );
     expect(screen.getByTestId("active-width")).toHaveTextContent(
       DEFAULT_LAYOUT_CONFIG.typingBoxWidth,
     );
-
-    act(() => {
-      screen.getByRole("button", { name: "Start Preview" }).click();
-    });
-    expect(screen.getByTestId("is-previewing")).toHaveTextContent("true");
-
-    act(() => {
-      screen.getByRole("button", { name: "Narrow Preview" }).click();
-    });
-    expect(screen.getByTestId("active-width")).toHaveTextContent("narrow");
-    expect(screen.getByTestId("active-preset")).toHaveTextContent("custom");
-    expect(screen.getByTestId("layout-preset")).toHaveTextContent("minimal");
-    expect(localStorage.getItem(STORAGE_KEYS.layout)).toBeNull();
-
-    act(() => {
-      screen.getByRole("button", { name: "Cancel Preview" }).click();
-    });
-    expect(screen.getByTestId("is-previewing")).toHaveTextContent("false");
-    expect(screen.getByTestId("active-width")).toHaveTextContent(
-      DEFAULT_LAYOUT_CONFIG.typingBoxWidth,
-    );
-    expect(screen.getByTestId("active-preset")).toHaveTextContent("minimal");
   });
 
   it("selectFreePreset updates layout and persists it to localStorage", () => {
@@ -187,15 +169,12 @@ describe("PreferencesProvider", () => {
       screen.getByRole("button", { name: "Set Nord" }).click();
       screen.getByRole("button", { name: "Select Arena" }).click();
       screen.getByRole("button", { name: "Rename Guest" }).click();
-      screen.getByRole("button", { name: "Start Preview" }).click();
-      screen.getByRole("button", { name: "Narrow Preview" }).click();
-      screen.getByRole("button", { name: "Cancel Preview" }).click();
     });
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("exposes dynamic plan, hydrates from GET /api/preferences, and syncs mutations to PUT /api/preferences when signed in", async () => {
+  it("exposes dynamic plan/role, hydrates from GET /api/preferences, and syncs mutations to PUT /api/preferences when signed in", async () => {
     vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
       user: {
         id: "user-pro-1",
@@ -203,6 +182,7 @@ describe("PreferencesProvider", () => {
         displayName: "ProUser",
         image: null,
         plan: "pro",
+        role: "user",
       },
       isPending: false,
     });
@@ -230,6 +210,7 @@ describe("PreferencesProvider", () => {
               customPresets: [],
               displayName: "ServerPro",
               plan: "pro",
+              role: "user",
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
@@ -244,6 +225,7 @@ describe("PreferencesProvider", () => {
               customPresets: [],
               displayName: "ServerPro",
               plan: "pro",
+              role: "user",
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
@@ -259,6 +241,7 @@ describe("PreferencesProvider", () => {
     );
 
     expect(screen.getByTestId("plan")).toHaveTextContent("pro");
+    expect(screen.getByTestId("can-customize")).toHaveTextContent("true");
 
     await waitFor(() => {
       expect(screen.getByTestId("theme")).toHaveTextContent("terminal");
@@ -300,6 +283,52 @@ describe("PreferencesProvider", () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.guest) ?? "{}").displayName).toBe("TypeMaster");
   });
 
+  it("grants full layout customization access to Admin users even when plan is free", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-admin-1",
+        email: "owner@example.com",
+        displayName: "Owner",
+        image: null,
+        plan: "free",
+        role: "admin",
+      },
+      isPending: false,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          visualSettings: DEFAULT_VISUAL_SETTINGS,
+          activeLayout: {
+            ...BUILT_IN_LAYOUT_PRESETS.minimal,
+            presetId: "custom",
+            typingBoxWidth: "narrow",
+          },
+          customPresets: [],
+          displayName: "Owner",
+          plan: "free",
+          role: "admin",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    render(
+      <PreferencesProvider>
+        <Harness />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.getByTestId("role")).toHaveTextContent("admin");
+    expect(screen.getByTestId("can-customize")).toHaveTextContent("true");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-preset")).toHaveTextContent("custom");
+      expect(screen.getByTestId("active-width")).toHaveTextContent("narrow");
+    });
+  });
+
   it("falls back safely to localStorage when GET /api/preferences fails for a signed-in user", async () => {
     localStorage.setItem(
       STORAGE_KEYS.visual,
@@ -313,6 +342,7 @@ describe("PreferencesProvider", () => {
         displayName: "OfflineUser",
         image: null,
         plan: "free",
+        role: "user",
       },
       isPending: false,
     });
@@ -336,5 +366,6 @@ describe("PreferencesProvider", () => {
 
     expect(screen.getByTestId("theme")).toHaveTextContent("paper");
     expect(screen.getByTestId("plan")).toHaveTextContent("free");
+    expect(screen.getByTestId("can-customize")).toHaveTextContent("false");
   });
 });

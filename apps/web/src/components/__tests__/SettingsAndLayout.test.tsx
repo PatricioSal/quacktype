@@ -234,117 +234,42 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     expect(wireframe).toHaveAttribute("data-preview-preset", "minimal");
   });
 
-  it("unlocks all 5 custom layout controls in Pro Preview Sandbox, updates wireframe live, and does not mutate localStorage", () => {
+  it("keeps all 5 modular layout controls locked for guests/free users with no Pro Preview mode", () => {
     renderSettingsShell();
 
-    // Persist "minimal" first so we can prove saved layout is never overwritten during preview.
-    const presetGroup = screen.getByRole("group", { name: /built-in presets/i });
-    fireEvent.click(within(presetGroup).getByRole("button", { name: /minimal/i }));
-
-    // Custom controls are initially disabled for free users before entering Pro Preview
-    const raceTrackGroup = screen.getByRole("group", { name: /race track position/i });
-    expect(within(raceTrackGroup).getByRole("button", { name: /^right$/i })).toBeDisabled();
-
-    // Enter Pro Preview Sandbox
-    fireEvent.click(screen.getByRole("button", { name: /preview pro layout/i }));
-
-    const rightBtn = within(raceTrackGroup).getByRole("button", { name: /^right$/i });
-    const narrowBtn = within(
-      screen.getByRole("group", { name: /typing box width/i }),
-    ).getByRole("button", { name: /narrow/i });
-    const sidebarSparklineBtn = within(
-      screen.getByRole("group", { name: /sparkline position/i }),
-    ).getByRole("button", { name: /sidebar/i });
-    const barsRivalBtn = within(
-      screen.getByRole("group", { name: /rival display/i }),
-    ).getByRole("button", { name: /progress bars/i });
-    const detailedHudBtn = within(
-      screen.getByRole("group", { name: /hud density/i }),
-    ).getByRole("button", { name: /detailed/i });
-
-    expect(rightBtn).toBeEnabled();
-    expect(narrowBtn).toBeEnabled();
-    expect(sidebarSparklineBtn).toBeEnabled();
-    expect(barsRivalBtn).toBeEnabled();
-    expect(detailedHudBtn).toBeEnabled();
-
-    fireEvent.click(rightBtn);
-    fireEvent.click(narrowBtn);
-    fireEvent.click(sidebarSparklineBtn);
-    fireEvent.click(barsRivalBtn);
-    fireEvent.click(detailedHudBtn);
-
-    const wireframe = screen.getByTestId("layout-wireframe-preview");
-    expect(wireframe).toHaveAttribute("data-preview-preset", "custom");
-    expect(wireframe).toHaveAttribute("data-preview-race-track", "right");
-    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
-    expect(wireframe).toHaveAttribute("data-preview-sparkline", "sidebar");
-    expect(wireframe).toHaveAttribute("data-preview-rival-display", "bars");
-    expect(wireframe).toHaveAttribute("data-preview-hud-density", "detailed");
-
-    // Link to test immediately in Solo Arena
-    const testArenaLink = screen.getByRole("link", { name: /test in solo arena/i });
-    expect(testArenaLink).toHaveAttribute("href", "/");
-
-    // Saved layout in localStorage must remain the untouched free preset
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
-      BUILT_IN_LAYOUT_PRESETS.minimal,
-    );
-  });
-
-  it('gates "Save Custom Layout" for free users with the accessible "Pro Layout — Coming Soon" modal and restores preset on Exit Preview', () => {
-    renderSettingsShell();
-
-    // Save "arena" as the persisted free preset
-    const presetGroup = screen.getByRole("group", { name: /built-in presets/i });
-    fireEvent.click(within(presetGroup).getByRole("button", { name: /arena/i }));
-
-    // Enter Pro Preview and modify layout
-    fireEvent.click(screen.getByRole("button", { name: /preview pro layout/i }));
-    fireEvent.click(
-      within(screen.getByRole("group", { name: /typing box width/i })).getByRole("button", {
-        name: /narrow/i,
-      }),
-    );
-
-    const wireframe = screen.getByTestId("layout-wireframe-preview");
-    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
-
-    // Clicking "Save Custom Layout" while plan === "free" opens modal and does not persist
-    fireEvent.click(screen.getByRole("button", { name: /save custom layout/i }));
-
-    const dialog = screen.getByRole("dialog", { name: /pro layout — coming soon/i });
-    expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
-      BUILT_IN_LAYOUT_PRESETS.arena,
-    );
-
-    // Pressing Escape closes the modal while keeping preview active
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
-
-    // Reopen modal and verify "Keep Previewing" closes modal without discarding preview
-    fireEvent.click(screen.getByRole("button", { name: /save custom layout/i }));
-    const reopenedDialog = screen.getByRole("dialog", { name: /pro layout — coming soon/i });
-    fireEvent.click(within(reopenedDialog).getByRole("button", { name: /keep previewing/i }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
-
-    // Clicking "Exit Preview" restores the saved free preset cleanly
-    fireEvent.click(screen.getByRole("button", { name: /exit preview/i }));
-    expect(wireframe).toHaveAttribute("data-preview-preset", "arena");
-    expect(wireframe).toHaveAttribute("data-preview-box-width", "wide");
     expect(
-      within(screen.getByRole("group", { name: /typing box width/i })).getByRole("button", {
-        name: /narrow/i,
-      }),
-    ).toBeDisabled();
+      screen.queryByRole("button", { name: /preview pro layout/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /save custom layout/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/pro required for custom layouts/i),
+    ).toBeInTheDocument();
+
+    const controlGroups = [
+      /race track position/i,
+      /typing box width/i,
+      /sparkline position/i,
+      /rival display/i,
+      /hud density/i,
+    ];
+
+    for (const label of controlGroups) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeDisabled();
+      }
+    }
+
+    const wireframe = screen.getByTestId("layout-wireframe-preview");
+    expect(wireframe).toHaveAttribute("data-preview-preset", "minimal");
+    expect(
+      screen.getByRole("link", { name: /test in solo arena/i }),
+    ).toHaveAttribute("href", "/");
   });
 
-  it('persists custom layout via PUT /api/preferences for signed-in Pro users without opening the "Pro Layout — Coming Soon" modal', async () => {
+  it("persists custom layout via PUT /api/preferences for signed-in Pro users and supports resetting unsaved edits", async () => {
     vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
       user: {
         id: "user-pro-layout",
@@ -352,6 +277,7 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
         displayName: "ProTyper",
         image: null,
         plan: "pro",
+        role: "user",
       },
       isPending: false,
     });
@@ -374,6 +300,7 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
             customPresets: [],
             displayName: "ProTyper",
             plan: "pro",
+            role: "user",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -392,6 +319,7 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
             customPresets: [],
             displayName: "ProTyper",
             plan: "pro",
+            role: "user",
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -422,13 +350,32 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
         screen.getByRole("group", { name: /typing box width/i }),
       ).getByRole("button", { name: /narrow/i }),
     );
+
+    const wireframe = screen.getByTestId("layout-wireframe-preview");
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "narrow");
+
+    // Reset Changes restores the saved preset before saving
+    fireEvent.click(screen.getByRole("button", { name: /reset changes/i }));
+    expect(wireframe).toHaveAttribute("data-preview-preset", "minimal");
+    expect(wireframe).toHaveAttribute("data-preview-box-width", "standard");
+
+    // Apply edits again and persist via Save Custom Layout
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: /race track position/i }),
+      ).getByRole("button", { name: /^right$/i }),
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: /typing box width/i }),
+      ).getByRole("button", { name: /narrow/i }),
+    );
     fireEvent.click(
       within(
         screen.getByRole("group", { name: /hud density/i }),
       ).getByRole("button", { name: /detailed/i }),
     );
 
-    // Click "Save Custom Layout" -> persists to PUT /api/preferences, never opens Free upgrade modal
     fireEvent.click(
       screen.getByRole("button", { name: /save custom layout/i }),
     );
@@ -436,10 +383,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     await waitFor(() => {
       expect(putPayloads).toHaveLength(1);
     });
-
-    expect(
-      screen.queryByRole("dialog", { name: /pro layout — coming soon/i }),
-    ).not.toBeInTheDocument();
 
     expect(putPayloads[0]).toEqual({
       activeLayout: {
@@ -455,7 +398,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     expect(statusNotice).toHaveAttribute("role", "status");
     expect(statusNotice).toHaveTextContent(/custom layout saved/i);
 
-    // Local storage and saved layout state reflect the persisted custom layout
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
       {
         ...BUILT_IN_LAYOUT_PRESETS.minimal,
@@ -465,6 +407,94 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
         hudDensity: "detailed",
       },
     );
-    expect(screen.queryByRole("button", { name: /exit preview/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /reset changes/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("unlocks all 5 modular controls with Admin badge and persists custom layouts for Admin users even when plan is free", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-admin-layout",
+        email: "owner@example.com",
+        displayName: "Patricio",
+        image: null,
+        plan: "free",
+        role: "admin",
+      },
+      isPending: false,
+    });
+
+    const putPayloads: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/preferences" && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "Patricio",
+            plan: "free",
+            role: "admin",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url === "/api/preferences" && method === "PUT") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        putPayloads.push(parsed);
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "Patricio",
+            plan: "free",
+            role: "admin",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      throw new Error(`Unexpected fetch: ${method} ${url}`);
+    });
+
+    renderSettingsShell();
+
+    expect(screen.getByText(/admin · full access/i)).toBeInTheDocument();
+    expect(screen.getByText(/admin controls unlocked/i)).toBeInTheDocument();
+
+    const wideBtn = within(
+      screen.getByRole("group", { name: /typing box width/i }),
+    ).getByRole("button", { name: /wide/i });
+    expect(wideBtn).toBeEnabled();
+
+    fireEvent.click(wideBtn);
+    fireEvent.click(
+      screen.getByRole("button", { name: /save custom layout/i }),
+    );
+
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(1);
+    });
+    expect(putPayloads[0]).toEqual({
+      activeLayout: {
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        presetId: "custom",
+        typingBoxWidth: "wide",
+      },
+    });
   });
 });

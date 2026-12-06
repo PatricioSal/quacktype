@@ -138,6 +138,7 @@ describe("AppNav", () => {
         displayName: "Ada Lovelace",
         image: null,
         plan: "free",
+        role: "user",
       },
       isPending: false,
     });

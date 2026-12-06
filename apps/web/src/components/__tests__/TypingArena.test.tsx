@@ -8,8 +8,7 @@ import * as authClientModule from "../../lib/auth-client";
 import * as soundModule from "../../lib/sound";
 
 function PreferenceControlsHarness() {
-  const { updateVisual, selectFreePreset, startProPreview, updatePreviewLayout } =
-    usePreferences();
+  const { updateVisual, selectFreePreset } = usePreferences();
 
   return (
     <div>
@@ -29,18 +28,6 @@ function PreferenceControlsHarness() {
       </button>
       <button type="button" onClick={() => selectFreePreset("arena")}>
         Use Arena Preset
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          startProPreview();
-          updatePreviewLayout({
-            typingBoxWidth: "narrow",
-            raceTrackPosition: "top",
-          });
-        }}
-      >
-        Start Narrow Pro Preview
       </button>
     </div>
   );
@@ -298,23 +285,6 @@ describe("TypingArena", () => {
     fireEvent.click(screen.getByRole("button", { name: /use arena preset/i }));
     expect(arena).toHaveAttribute("data-box-width", "wide");
 
-    // Start Pro Preview with narrow width + top race track slot -> banner appears.
-    fireEvent.click(
-      screen.getByRole("button", { name: /start narrow pro preview/i }),
-    );
-    expect(arena).toHaveAttribute("data-box-width", "narrow");
-    expect(screen.getByText(/previewing pro layout/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /settings/i })).toHaveAttribute(
-      "href",
-      "/settings",
-    );
-    expect(screen.getByTestId("race-track-preview-slot")).toBeInTheDocument();
-
-    // Exit preview restores saved Arena preset (wide) and hides banner.
-    fireEvent.click(screen.getByRole("button", { name: /exit preview/i }));
-    expect(screen.queryByText(/previewing pro layout/i)).not.toBeInTheDocument();
-    expect(arena).toHaveAttribute("data-box-width", "wide");
-
     // Hiding live WPM & Accuracy removes them from LiveHud.
     expect(screen.getByTestId("hud-wpm")).toBeInTheDocument();
     expect(screen.getByTestId("hud-accuracy")).toBeInTheDocument();
@@ -566,6 +536,7 @@ describe("TypingArena", () => {
         displayName: "Alice",
         image: null,
         plan: "free",
+        role: "user",
       },
       isPending: false,
     });
