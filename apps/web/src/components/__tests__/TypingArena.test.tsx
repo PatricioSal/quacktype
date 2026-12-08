@@ -1274,4 +1274,196 @@ describe("TypingArena", () => {
     fireEvent.keyDown(input, { key: freshPrompt.words[0]![0]! });
     expect(arena).toHaveAttribute("data-status", "running");
   });
+
+  it("uses refs in commitKeystroke so rapid difficulty switch + immediate typing before React re-render still calls begin and finish cleanly", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-rapid-switch",
+        email: "rapid@example.com",
+        displayName: "RapidUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const easySeed = 11111;
+    const mediumSeed = 88888;
+    const easyPrompt = generatePrompt("easy", easySeed);
+    const mediumPrompt = generatePrompt("medium", mediumSeed);
+
+    let startCallCount = 0;
+    let resolveMediumStart!: (res: Response) => void;
+    let beginTokenSent: string | null = null;
+    let finishPayload: Record<string, unknown> | null = null;
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url === "/api/preferences") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                visualSettings: {
+                  theme: "obsidian",
+                  fontFamily: "jetbrains-mono",
+                  fontSize: "md",
+                  caretStyle: "bar",
+                  smoothCaret: true,
+                  showLiveWpm: true,
+                  showLiveAccuracy: true,
+                  soundEnabled: false,
+                },
+                activeLayout: {
+                  presetId: "minimal",
+                  raceTrackPosition: "hidden",
+                  typingBoxWidth: "standard",
+                  sparklinePosition: "bottom",
+                  rivalDisplay: "inline-cursors",
+                  hudDensity: "compact",
+                },
+                displayName: "RapidUser",
+                plan: "free",
+                role: "user",
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url === "/api/singleplayer/start") {
+          startCallCount += 1;
+          if (startCallCount === 1) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  token: "easy-token-1",
+                  sessionId: "77777777-7777-4777-8777-777777777777",
+                  difficulty: "easy",
+                  promptSeed: easySeed,
+                  issuedAt: Date.now(),
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          return new Promise<Response>((resolve) => {
+            resolveMediumStart = resolve;
+          });
+        }
+        if (url === "/api/singleplayer/begin") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            token?: string;
+          };
+          beginTokenSent = body.token ?? null;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ beginToken: "medium-begin-token-1" }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url === "/api/singleplayer/finish") {
+          finishPayload = JSON.parse(String(init?.body ?? "{}")) as Record<
+            string,
+            unknown
+          >;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                settled: true,
+                alreadySettled: false,
+                matchId: "88888888-8888-4888-8888-888888888888",
+                isNewPersonalBest: false,
+                isRanked: true,
+                flagged: false,
+                flagReason: null,
+                wpmTenths: 900,
+                grossWpmTenths: 900,
+                accuracyBps: 10_000,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+      });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={12345} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    await waitFor(() => {
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(easyPrompt.text);
+    });
+
+    // Switch difficulty to Medium while start request stays pending.
+    fireEvent.click(screen.getByRole("button", { name: /^medium$/i }));
+    await waitFor(() => {
+      expect(startCallCount).toBe(2);
+    });
+    expect(screen.getByText("Preparing ranked sprint…")).toBeInTheDocument();
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+
+    // Resolve /api/singleplayer/start and flush only its async microtasks (before
+    // React's scheduled render commits a fresh onKeyDown/commitKeystroke closure),
+    // then immediately fire the first keydown while React still holds the pre-commit handler.
+    resolveMediumStart(
+      new Response(
+        JSON.stringify({
+          token: "medium-token-2",
+          sessionId: "88888888-8888-4888-8888-888888888888",
+          difficulty: "medium",
+          promptSeed: mediumSeed,
+          issuedAt: Date.now(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+
+    // Confirm React has not yet committed the new render, so the existing onKeyDown closure runs.
+    expect(screen.getByText("Preparing ranked sprint…")).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: mediumPrompt.text[0]! });
+
+    expect(beginTokenSent).toBe("medium-token-2");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/singleplayer/begin",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ token: "medium-token-2" }),
+      }),
+    );
+
+    // Complete the remaining Medium prompt characters and verify settlement succeeds.
+    for (let i = 1; i < mediumPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: mediumPrompt.text[i]! });
+    }
+
+    await waitFor(() => {
+      expect(screen.getByTestId("settlement-status")).toHaveTextContent(
+        "Saved to Profile",
+      );
+    });
+    expect(finishPayload).toMatchObject({
+      token: "medium-token-2",
+      beginToken: "medium-begin-token-1",
+    });
+  });
 });

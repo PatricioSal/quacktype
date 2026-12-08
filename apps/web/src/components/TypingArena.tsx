@@ -545,10 +545,12 @@ export function TypingArena({
         !isUnrankedLocalRunRef.current
       ) {
         const activeSession = signedSessionRef.current;
+        const activeDifficulty = difficultyRef.current;
+        const activePromptSeed = promptSeedRef.current;
         if (
           activeSession &&
-          activeSession.difficulty === difficulty &&
-          activeSession.promptSeed === prompt.seed &&
+          activeSession.difficulty === activeDifficulty &&
+          activeSession.promptSeed === activePromptSeed &&
           beginPromiseRef.current === null
         ) {
           const beginRunId = runIdRef.current;
@@ -591,7 +593,13 @@ export function TypingArena({
 
       if (next.status === "finished") {
         clearActiveInterval();
-        const result = buildCompletedSprint(next, difficulty, prompt.seed);
+        const activeDifficulty = difficultyRef.current;
+        const activePromptSeed = promptSeedRef.current;
+        const result = buildCompletedSprint(
+          next,
+          activeDifficulty,
+          activePromptSeed,
+        );
         setCompletedSprint(result);
         onComplete?.(result);
 
@@ -606,8 +614,8 @@ export function TypingArena({
 
             if (
               !activeSession ||
-              activeSession.difficulty !== difficulty ||
-              activeSession.promptSeed !== prompt.seed ||
+              activeSession.difficulty !== activeDifficulty ||
+              activeSession.promptSeed !== activePromptSeed ||
               !pendingBeginPromise
             ) {
               setSettlement({ status: "error" });
@@ -649,7 +657,10 @@ export function TypingArena({
                     signal: controller.signal,
                   });
 
-                  if (runIdRef.current !== finishRunId) {
+                  if (
+                    runIdRef.current !== finishRunId ||
+                    controller.signal.aborted
+                  ) {
                     return;
                   }
 
@@ -660,7 +671,10 @@ export function TypingArena({
 
                   const json: unknown = await response.json();
                   const parsed = SinglePlayerFinishResponseSchema.safeParse(json);
-                  if (runIdRef.current !== finishRunId) {
+                  if (
+                    runIdRef.current !== finishRunId ||
+                    controller.signal.aborted
+                  ) {
                     return;
                   }
 
@@ -689,7 +703,7 @@ export function TypingArena({
         }
       }
     },
-    [clearActiveInterval, difficulty, onComplete, prompt.seed, visual.soundEnabled],
+    [clearActiveInterval, onComplete, visual.soundEnabled],
   );
 
   const handleKeyDown = useCallback(
