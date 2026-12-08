@@ -264,6 +264,15 @@ test.describe("Production no-DB E2E smoke suite", () => {
       /Guest mode stores settings locally · Accounts for ages 13\+/i,
     );
 
+    const reportBugLink = footer.getByRole("link", { name: "Report a bug" });
+    await expect(reportBugLink).toBeVisible();
+    await expect(reportBugLink).toHaveAttribute(
+      "href",
+      /\/issues\/new\?template=bug_report\.yml$/,
+    );
+    await expect(reportBugLink).toHaveAttribute("target", "_blank");
+    await expect(reportBugLink).toHaveAttribute("rel", "noopener noreferrer");
+
     await footer.getByRole("link", { name: "Privacy Policy" }).click();
     await expect(page).toHaveURL(/\/privacy$/);
     await expect(
@@ -275,5 +284,88 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Terms of Service" }),
     ).toBeVisible();
+  });
+
+  test("6. Sign in popover renders above page content across routes", async ({
+    page,
+  }) => {
+    for (const route of ["/", "/settings", "/leaderboard", "/multiplayer"]) {
+      await page.goto(route);
+
+      const signInButton = page.getByRole("button", { name: /^Sign in$/ });
+      await signInButton.click();
+
+      const popover = page.getByRole("group", { name: "Sign in providers" });
+      await expect(popover).toBeVisible();
+
+      // Check multiple points (especially lower half that overlaps the Solo typing box & Settings controls)
+      const box = await popover.boundingBox();
+      expect(box).not.toBeNull();
+      const { x, y, width, height } = box!;
+
+      const samplePoints = [
+        { px: x + width * 0.5, py: y + height * 0.25 },
+        { px: x + width * 0.5, py: y + height * 0.65 },
+        { px: x + width * 0.5, py: y + height * 0.85 },
+      ];
+
+      for (const { px, py } of samplePoints) {
+        const isHitInsidePopover = await popover.evaluate(
+          (el, point) => {
+            const hit = document.elementFromPoint(point.px, point.py);
+            return hit !== null && (el === hit || el.contains(hit));
+          },
+          { px, py },
+        );
+        expect(
+          isHitInsidePopover,
+          `Expected Sign in popover to be topmost at (${px}, ${py}) on ${route}`,
+        ).toBe(true);
+      }
+
+      await page.keyboard.press("Escape");
+      await expect(popover).toBeHidden();
+    }
+  });
+
+  test("7. HTTP security headers are present on pages without CSP errors", async ({
+    page,
+  }) => {
+    const cspViolations: string[] = [];
+    page.on("console", (msg) => {
+      if (
+        msg.type() === "error" &&
+        /content security policy/i.test(msg.text())
+      ) {
+        cspViolations.push(msg.text());
+      }
+    });
+
+    for (const route of ["/", "/profile"]) {
+      const response = await page.goto(route);
+      expect(response).not.toBeNull();
+      const headers = response!.headers();
+
+      expect(headers["x-frame-options"]).toBe("DENY");
+      expect(headers["x-content-type-options"]).toBe("nosniff");
+      expect(headers["referrer-policy"]).toBe(
+        "strict-origin-when-cross-origin",
+      );
+      expect(headers["permissions-policy"]).toBe(
+        "camera=(), microphone=(), geolocation=()",
+      );
+      expect(headers["strict-transport-security"]).toBe(
+        "max-age=31536000; includeSubDomains",
+      );
+      expect(headers["content-security-policy"]).toContain(
+        "default-src 'self'",
+      );
+      expect(headers["content-security-policy"]).toContain(
+        "frame-ancestors 'none'",
+      );
+      expect(headers["content-security-policy"]).not.toContain("'unsafe-eval'");
+    }
+
+    expect(cspViolations).toEqual([]);
   });
 });

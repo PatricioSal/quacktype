@@ -209,4 +209,18 @@ describe("AppNav", () => {
     );
     expect(signInButton).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("elevates the header stacking context above page content so the Sign in popover is never obscured", () => {
+    usePathnameMock.mockReturnValue("/");
+
+    render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    const header = screen.getByRole("banner");
+    expect(header.className).toMatch(/\brelative\b/);
+    expect(header.className).toMatch(/\bz-(?:40|50)\b/);
+  });
 });

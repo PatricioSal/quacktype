@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report something broken or behaving unexpectedly in Typing Arena
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did this happen?
+      options:
+        - Solo Arena
+        - Settings & Layout
+        - Leaderboard
+        - Profile
+        - Sign in / Account
+        - Multiplayer
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen instead.
+      placeholder: Example — Opening the Sign in menu on Solo mode caused the typing box to overlap it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce (optional)
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See issue
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser & device (optional)
+      placeholder: Example — Chrome on Windows 11, Safari on iPhone 15
+    validations:
+      required: false

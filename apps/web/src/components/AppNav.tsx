@@ -18,7 +18,7 @@ export function AppNav() {
   const pathname = usePathname();
 
   return (
-    <header className="border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm">
+    <header className="relative z-40 border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm">
       <nav
         aria-label="Primary navigation"
         className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6"

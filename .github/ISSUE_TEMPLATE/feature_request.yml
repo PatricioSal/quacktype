@@ -1,0 +1,20 @@
+name: Feature Request
+description: Suggest an improvement or new idea for Typing Arena
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature or improvement you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Why would it help? (optional)
+      description: Share how this would make Typing Arena better for you or the community.
+    validations:
+      required: false

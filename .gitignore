@@ -26,3 +26,4 @@ test-results/
 .DS_Store
 Thumbs.db
 .neon
+apps/web/AGENTS.md
