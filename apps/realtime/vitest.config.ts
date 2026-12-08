@@ -12,6 +12,7 @@ export default defineConfig({
           REALTIME_JWT_SECRET: "test-realtime-jwt-secret-32-bytes-min",
           INTERNAL_SETTLEMENT_SECRET:
             "test-internal-settlement-secret-32-bytes",
+          REALTIME_ALLOWED_ORIGINS: "http://test.local",
           COUNTDOWN_MS: "250",
           DISCONNECT_GRACE_MS: "400",
           MAX_RACE_MS: "60000",

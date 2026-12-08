@@ -156,10 +156,24 @@ class TestWsClient {
 }
 
 const openClients: TestWsClient[] = [];
+const TEST_ORIGIN = "http://test.local";
+let testIpCounter = 1;
+
+function nextTestIp(): string {
+  const n = testIpCounter;
+  testIpCounter += 1;
+  const octet3 = Math.floor(n / 250) % 250;
+  const octet4 = (n % 250) + 1;
+  return `198.51.${octet3}.${octet4}`;
+}
 
 async function connectWs(roomCode: string): Promise<TestWsClient> {
   const res = await SELF.fetch(`https://realtime.test/rooms/${roomCode}/ws`, {
-    headers: { Upgrade: "websocket" },
+    headers: {
+      Upgrade: "websocket",
+      Origin: TEST_ORIGIN,
+      "CF-Connecting-IP": nextTestIp(),
+    },
   });
   expect(res.status).toBe(101);
   expect(res.webSocket).toBeTruthy();
@@ -173,7 +187,11 @@ async function createPrivateRoom(
 ): Promise<string> {
   const res = await SELF.fetch("https://realtime.test/rooms", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Origin: TEST_ORIGIN,
+      "CF-Connecting-IP": nextTestIp(),
+    },
     body: JSON.stringify({ difficulty }),
   });
   expect(res.status).toBe(201);
@@ -210,15 +228,22 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
   it("GET /health and POST /rooms return expected responses with CORS headers", async () => {
     const preflight = await SELF.fetch("https://realtime.test/rooms", {
       method: "OPTIONS",
-      headers: { Origin: "http://localhost:3000" },
+      headers: { Origin: TEST_ORIGIN },
     });
     expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe(
+      TEST_ORIGIN,
+    );
+    expect(preflight.headers.get("Vary")).toBe("Origin");
 
-    const healthRes = await SELF.fetch("https://realtime.test/health");
+    const healthRes = await SELF.fetch("https://realtime.test/health", {
+      headers: { Origin: TEST_ORIGIN },
+    });
     expect(healthRes.status).toBe(200);
     expect(await healthRes.json()).toEqual({ ok: true });
-    expect(healthRes.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(healthRes.headers.get("Access-Control-Allow-Origin")).toBe(
+      TEST_ORIGIN,
+    );
 
     const roomCode = await createPrivateRoom("medium");
     expect(RoomCodeSchema.safeParse(roomCode).success).toBe(true);

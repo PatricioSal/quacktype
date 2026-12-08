@@ -19,6 +19,8 @@ import { z } from "zod";
 import type { RealtimeEnv } from "./env";
 
 export const MAX_PUBLIC_ROOMS = 500;
+export const SEAT_HOLD_MS = 15_000;
+export const STALE_PUBLIC_ROOM_MS = 10 * 60 * 1000;
 export const LOBBY_DIRECTORY_ID = "global";
 const MAX_ROOM_CODE_ATTEMPTS = 5;
 
@@ -76,6 +78,13 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
       );
       CREATE INDEX IF NOT EXISTS idx_public_rooms_matchmaking
         ON public_rooms (status, difficulty, player_count, created_at);
+      CREATE TABLE IF NOT EXISTS seat_holds (
+        room_code TEXT NOT NULL,
+        hold_id TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_seat_holds_room_expires
+        ON seat_holds (room_code, expires_at);
     `);
   }
 
@@ -95,18 +104,111 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
     return Number(row.cnt ?? 0);
   }
 
-  private upsertRoomInternal(input: UpsertPublicRoomInput): number {
-    const now = input.updatedAt ?? Date.now();
-    const createdAt = input.createdAt ?? now;
+  private purgeExpiredHolds(now: number): void {
+    this.ctx.storage.sql.exec(
+      "DELETE FROM seat_holds WHERE expires_at <= ?",
+      now,
+    );
+  }
+
+  private createSeatHold(roomCode: string, now: number): void {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO seat_holds (room_code, hold_id, expires_at) VALUES (?, ?, ?)",
+      roomCode,
+      crypto.randomUUID(),
+      now + SEAT_HOLD_MS,
+    );
+  }
+
+  private findEvictableRoomCode(now: number): string | null {
+    const staleBefore = now - STALE_PUBLIC_ROOM_MS;
+    const victimRows = this.ctx.storage.sql
+      .exec<{ room_code: string }>(
+        `SELECT r.room_code
+         FROM public_rooms r
+         WHERE r.status NOT IN ('waiting', 'countdown')
+            OR (
+              r.player_count = 0
+              AND NOT EXISTS (
+                SELECT 1
+                FROM seat_holds h
+                WHERE h.room_code = r.room_code
+                  AND h.expires_at > ?
+              )
+            )
+            OR r.updated_at < ?
+         ORDER BY
+           CASE WHEN r.status NOT IN ('waiting', 'countdown') THEN 0 ELSE 1 END ASC,
+           CASE WHEN r.player_count = 0 THEN 0 ELSE 1 END ASC,
+           r.updated_at ASC,
+           r.created_at ASC,
+           r.rowid ASC
+         LIMIT 1`,
+        now,
+        staleBefore,
+      )
+      .toArray();
+    return victimRows[0]?.room_code ?? null;
+  }
+
+  private evictOneRoom(now: number): boolean {
+    const victimCode = this.findEvictableRoomCode(now);
+    if (!victimCode) {
+      return false;
+    }
+    this.ctx.storage.sql.exec(
+      "DELETE FROM seat_holds WHERE room_code = ?",
+      victimCode,
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM public_rooms WHERE room_code = ?",
+      victimCode,
+    );
+    return true;
+  }
+
+  private upsertRoomInternal(
+    input: UpsertPublicRoomInput,
+    now = Date.now(),
+  ): number {
+    this.purgeExpiredHolds(now);
+    const updatedAt = input.updatedAt ?? now;
+    const createdAt = input.createdAt ?? updatedAt;
 
     const existing = this.ctx.storage.sql
-      .exec<{ room_code: string }>(
-        "SELECT room_code FROM public_rooms WHERE room_code = ? LIMIT 1",
+      .exec<{ room_code: string; player_count: number }>(
+        "SELECT room_code, player_count FROM public_rooms WHERE room_code = ? LIMIT 1",
         input.roomCode,
       )
       .toArray();
 
     if (existing.length > 0) {
+      const isOpen =
+        input.status === "waiting" || input.status === "countdown";
+      if (!isOpen) {
+        this.ctx.storage.sql.exec(
+          "DELETE FROM seat_holds WHERE room_code = ?",
+          input.roomCode,
+        );
+      } else {
+        const previousPlayerCount = Number(existing[0]!.player_count);
+        const addedPlayers = input.playerCount - previousPlayerCount;
+        if (addedPlayers > 0) {
+          this.ctx.storage.sql.exec(
+            `DELETE FROM seat_holds
+             WHERE hold_id IN (
+               SELECT hold_id
+               FROM seat_holds
+               WHERE room_code = ?
+               ORDER BY expires_at ASC, rowid ASC
+               LIMIT ?
+             )`,
+            input.roomCode,
+            addedPlayers,
+          );
+        }
+      }
+
       this.ctx.storage.sql.exec(
         `UPDATE public_rooms
          SET difficulty = ?, player_count = ?, max_players = ?, status = ?, updated_at = ?
@@ -115,7 +217,7 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
         input.playerCount,
         input.maxPlayers,
         input.status,
-        now,
+        updatedAt,
         input.roomCode,
       );
       return this.countRows();
@@ -123,28 +225,9 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
 
     let currentCount = this.countRows();
     while (currentCount >= MAX_PUBLIC_ROOMS) {
-      const victimRows = this.ctx.storage.sql
-        .exec<{ room_code: string }>(
-          `SELECT room_code
-           FROM public_rooms
-           ORDER BY
-             CASE WHEN status NOT IN ('waiting', 'countdown') THEN 0 ELSE 1 END ASC,
-             CASE WHEN player_count = 0 THEN 0 ELSE 1 END ASC,
-             updated_at ASC,
-             created_at ASC,
-             rowid ASC
-           LIMIT 1`,
-        )
-        .toArray();
-
-      if (victimRows.length === 0) {
-        break;
+      if (!this.evictOneRoom(now)) {
+        throw new Error("LOBBY_FULL");
       }
-
-      this.ctx.storage.sql.exec(
-        "DELETE FROM public_rooms WHERE room_code = ?",
-        victimRows[0]!.room_code,
-      );
       currentCount -= 1;
     }
 
@@ -158,13 +241,14 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
       input.maxPlayers,
       input.status,
       createdAt,
-      now,
+      updatedAt,
     );
 
     return this.countRows();
   }
 
-  private removeRoomInternal(roomCode: string): boolean {
+  private removeRoomInternal(roomCode: string, now = Date.now()): boolean {
+    this.purgeExpiredHolds(now);
     const normalized = normalizeRoomCode(roomCode);
     const existing = this.ctx.storage.sql
       .exec<{ room_code: string }>(
@@ -176,13 +260,18 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
       return false;
     }
     this.ctx.storage.sql.exec(
+      "DELETE FROM seat_holds WHERE room_code = ?",
+      normalized,
+    );
+    this.ctx.storage.sql.exec(
       "DELETE FROM public_rooms WHERE room_code = ?",
       normalized,
     );
     return true;
   }
 
-  private listOpenRoomsInternal(): PublicRoomSummary[] {
+  private listOpenRoomsInternal(now = Date.now()): PublicRoomSummary[] {
+    this.purgeExpiredHolds(now);
     const rows = this.ctx.storage.sql
       .exec<PublicRoomSqlRow>(
         `SELECT room_code, difficulty, player_count, max_players, status, created_at, updated_at
@@ -221,28 +310,44 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
   }
 
   async getTotalRoomCount(): Promise<number> {
-    return this.enqueue(async () => this.countRows());
+    return this.enqueue(async () => {
+      this.purgeExpiredHolds(Date.now());
+      return this.countRows();
+    });
   }
 
   async quickMatch(
     difficulty: Difficulty,
+    nowMs?: number,
   ): Promise<{ status: 200 | 201; payload: QuickMatchResponse }> {
     return this.enqueue(async () => {
+      const now = nowMs ?? Date.now();
+      this.purgeExpiredHolds(now);
+
       const candidates = this.ctx.storage.sql
         .exec<PublicRoomSqlRow>(
-          `SELECT room_code, difficulty, player_count, max_players, status, created_at, updated_at
-           FROM public_rooms
-           WHERE difficulty = ?
-             AND status IN ('waiting', 'countdown')
-             AND player_count < max_players
-           ORDER BY created_at ASC, rowid ASC
+          `SELECT r.room_code, r.difficulty, r.player_count, r.max_players, r.status, r.created_at, r.updated_at
+           FROM public_rooms r
+           WHERE r.difficulty = ?
+             AND r.status IN ('waiting', 'countdown')
+             AND (
+               r.player_count + (
+                 SELECT COUNT(*)
+                 FROM seat_holds h
+                 WHERE h.room_code = r.room_code
+                   AND h.expires_at > ?
+               )
+             ) < r.max_players
+           ORDER BY r.created_at ASC, r.rowid ASC
            LIMIT 1`,
           difficulty,
+          now,
         )
         .toArray();
 
       if (candidates.length > 0) {
         const roomCode = candidates[0]!.room_code;
+        this.createSeatHold(roomCode, now);
         return {
           status: 200,
           payload: QuickMatchResponseSchema.parse({
@@ -255,7 +360,13 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
         };
       }
 
-      const now = Date.now();
+      if (
+        this.countRows() >= MAX_PUBLIC_ROOMS &&
+        !this.findEvictableRoomCode(now)
+      ) {
+        throw new Error("LOBBY_FULL");
+      }
+
       for (let attempt = 0; attempt < MAX_ROOM_CODE_ATTEMPTS; attempt += 1) {
         const roomCode = generateRoomCode();
         const clash = this.ctx.storage.sql
@@ -289,15 +400,19 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
           throw new Error(`Failed to initialize public room (${initRes.status})`);
         }
 
-        this.upsertRoomInternal({
-          roomCode,
-          difficulty,
-          playerCount: 0,
-          maxPlayers: MAX_PLAYERS,
-          status: "waiting",
-          createdAt: now,
-          updatedAt: now,
-        });
+        this.upsertRoomInternal(
+          {
+            roomCode,
+            difficulty,
+            playerCount: 0,
+            maxPlayers: MAX_PLAYERS,
+            status: "waiting",
+            createdAt: now,
+            updatedAt: now,
+          },
+          now,
+        );
+        this.createSeatHold(roomCode, now);
 
         return {
           status: 201,
@@ -343,6 +458,15 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
         const result = await this.quickMatch(parsed.data.difficulty);
         return Response.json(result.payload, { status: result.status });
       } catch (error) {
+        if (error instanceof Error && error.message === "LOBBY_FULL") {
+          return Response.json(
+            {
+              code: "LOBBY_FULL",
+              message: "Public lobby directory is full",
+            },
+            { status: 503 },
+          );
+        }
         if (
           error instanceof Error &&
           error.message === "ROOM_ALLOCATION_FAILED"
@@ -382,8 +506,18 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
         return Response.json({ error: "INVALID_ROOM_ENTRY" }, { status: 400 });
       }
 
-      const totalCount = await this.upsertRoom(parsed.data);
-      return Response.json({ ok: true, totalCount }, { status: 200 });
+      try {
+        const totalCount = await this.upsertRoom(parsed.data);
+        return Response.json({ ok: true, totalCount }, { status: 200 });
+      } catch (error) {
+        if (error instanceof Error && error.message === "LOBBY_FULL") {
+          return Response.json(
+            { error: "LOBBY_FULL", code: "LOBBY_FULL" },
+            { status: 503 },
+          );
+        }
+        throw error;
+      }
     }
 
     const deleteMatch = /^\/internal\/rooms\/([^/]+)$/.exec(url.pathname);

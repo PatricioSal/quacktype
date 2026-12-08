@@ -22,8 +22,27 @@
     }
   ],
   "vars": {
-    "WEB_APP_URL": "http://127.0.0.1:3000"
+    "WEB_APP_URL": "http://127.0.0.1:3000",
+    "REALTIME_ALLOWED_ORIGINS": "http://localhost:3000,http://127.0.0.1:3000,http://127.0.0.1:3100"
   },
+  "ratelimits": [
+    {
+      "name": "ROOM_CREATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    },
+    {
+      "name": "WS_CONNECT_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
   "observability": {
     "enabled": true
   }

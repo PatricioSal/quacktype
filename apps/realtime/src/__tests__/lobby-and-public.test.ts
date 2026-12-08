@@ -13,7 +13,12 @@ import {
 } from "@typing-game/shared";
 import { env, reset, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_PUBLIC_ROOMS } from "../lobby-directory-do";
+import {
+  LOBBY_DIRECTORY_ID,
+  MAX_PUBLIC_ROOMS,
+  SEAT_HOLD_MS,
+  getLobbyDirectoryStub,
+} from "../lobby-directory-do";
 import { computePacerBotProgress } from "../pacer-bot";
 
 interface CloseInfo {
@@ -172,10 +177,24 @@ class TestWsClient {
 }
 
 const openClients: TestWsClient[] = [];
+const TEST_ORIGIN = "http://test.local";
+let testIpCounter = 1;
+
+function nextTestIp(): string {
+  const n = testIpCounter;
+  testIpCounter += 1;
+  const octet3 = Math.floor(n / 250) % 250;
+  const octet4 = (n % 250) + 1;
+  return `198.52.${octet3}.${octet4}`;
+}
 
 async function connectWs(roomCode: string): Promise<TestWsClient> {
   const res = await SELF.fetch(`https://realtime.test/rooms/${roomCode}/ws`, {
-    headers: { Upgrade: "websocket" },
+    headers: {
+      Upgrade: "websocket",
+      Origin: TEST_ORIGIN,
+      "CF-Connecting-IP": nextTestIp(),
+    },
   });
   expect(res.status).toBe(101);
   expect(res.webSocket).toBeTruthy();
@@ -222,7 +241,11 @@ async function quickMatch(
 ): Promise<{ status: number; roomCode: string; created?: boolean }> {
   const res = await SELF.fetch("https://realtime.test/public/quick-match", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Origin: TEST_ORIGIN,
+      "CF-Connecting-IP": nextTestIp(),
+    },
     body: JSON.stringify({ difficulty }),
   });
   expect([200, 201]).toContain(res.status);
@@ -248,7 +271,11 @@ async function createPrivateRoom(
 ): Promise<string> {
   const res = await SELF.fetch("https://realtime.test/rooms", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Origin: TEST_ORIGIN,
+      "CF-Connecting-IP": nextTestIp(),
+    },
     body: JSON.stringify({ difficulty }),
   });
   expect(res.status).toBe(201);
@@ -1030,14 +1057,24 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     // 1. Validation & empty-body default on POST /public/quick-match
     const badRes = await SELF.fetch("https://realtime.test/public/quick-match", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: TEST_ORIGIN,
+        "CF-Connecting-IP": nextTestIp(),
+      },
       body: JSON.stringify({ difficulty: "impossible" }),
     });
     expect(badRes.status).toBe(400);
 
     const defaultRes = await SELF.fetch(
       "https://realtime.test/public/quick-match",
-      { method: "POST" },
+      {
+        method: "POST",
+        headers: {
+          Origin: TEST_ORIGIN,
+          "CF-Connecting-IP": nextTestIp(),
+        },
+      },
     );
     expect(defaultRes.status).toBe(201);
     const defaultRoom = QuickMatchResponseSchema.parse(await defaultRes.json());
@@ -1236,4 +1273,169 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     expect(attemptsByMatch.get(started1.matchId)).toBe(3);
     expect(attemptsByMatch.get(started2.matchId)).toBe(1);
   });
+});
+
+describe("LobbyDirectoryDO seat holds & safe eviction hardening", () => {
+  const makeRoomCode = (index: number): string => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let n = index;
+    let code = "";
+    for (let i = 0; i < 6; i += 1) {
+      code = alphabet[n % alphabet.length]! + code;
+      n = Math.floor(n / alphabet.length);
+    }
+    return code;
+  };
+
+  it("three concurrent quick-matches with one free seat route extras to a new room", async () => {
+    const initial = await quickMatch("easy");
+    await joinAsGuest(initial.roomCode, "conc-1", "Conc1");
+    await joinAsGuest(initial.roomCode, "conc-2", "Conc2");
+    await joinAsGuest(initial.roomCode, "conc-3", "Conc3");
+
+    const results = await Promise.all([
+      quickMatch("easy"),
+      quickMatch("easy"),
+      quickMatch("easy"),
+    ]);
+
+    const matchedExisting = results.filter(
+      (r) => r.roomCode === initial.roomCode,
+    );
+    const routedNew = results.filter((r) => r.roomCode !== initial.roomCode);
+
+    expect(matchedExisting).toHaveLength(1);
+    expect(matchedExisting[0]?.created).toBe(false);
+    expect(routedNew).toHaveLength(2);
+    expect(new Set(routedNew.map((r) => r.roomCode)).size).toBe(1);
+    expect(routedNew.filter((r) => r.created === true)).toHaveLength(1);
+    expect(routedNew.filter((r) => r.created === false)).toHaveLength(1);
+  });
+
+  it("seat holds expire after 15s", async () => {
+    expect(SEAT_HOLD_MS).toBe(15_000);
+
+    const initial = await quickMatch("medium");
+    await joinAsGuest(initial.roomCode, "exp-1", "Exp1");
+    await joinAsGuest(initial.roomCode, "exp-2", "Exp2");
+    await joinAsGuest(initial.roomCode, "exp-3", "Exp3");
+
+    const lobbyStub = getLobbyDirectoryStub(env);
+    const t0 = Date.now();
+
+    const claimed = await lobbyStub.quickMatch("medium", t0);
+    expect(claimed.status).toBe(200);
+    expect(claimed.payload.roomCode).toBe(initial.roomCode);
+
+    const beforeExpiry = await lobbyStub.quickMatch(
+      "medium",
+      t0 + SEAT_HOLD_MS - 1,
+    );
+    expect(beforeExpiry.status).toBe(201);
+    expect(beforeExpiry.payload.created).toBe(true);
+    expect(beforeExpiry.payload.roomCode).not.toBe(initial.roomCode);
+
+    await lobbyStub.removeRoom(beforeExpiry.payload.roomCode);
+
+    const afterExpiry = await lobbyStub.quickMatch("medium", t0 + SEAT_HOLD_MS);
+    expect(afterExpiry.status).toBe(200);
+    expect(afterExpiry.payload.created).toBe(false);
+    expect(afterExpiry.payload.roomCode).toBe(initial.roomCode);
+
+    // Raising playerCount via upsertRoom deletes that many oldest holds
+    const holdRoom = makeRoomCode(9001);
+    await lobbyStub.upsertRoom({
+      roomCode: holdRoom,
+      difficulty: "hard",
+      playerCount: 1,
+      maxPlayers: 4,
+      status: "waiting",
+      createdAt: t0,
+      updatedAt: t0,
+    });
+    const h1 = await lobbyStub.quickMatch("hard", t0 + 10);
+    const h2 = await lobbyStub.quickMatch("hard", t0 + 20);
+    expect(h1.payload.roomCode).toBe(holdRoom);
+    expect(h2.payload.roomCode).toBe(holdRoom);
+
+    await lobbyStub.upsertRoom({
+      roomCode: holdRoom,
+      difficulty: "hard",
+      playerCount: 2,
+      maxPlayers: 4,
+      status: "waiting",
+      createdAt: t0,
+      updatedAt: t0 + 30,
+    });
+
+    const thirdMatch = await lobbyStub.quickMatch("hard", t0 + 40);
+    expect(thirdMatch.payload.roomCode).toBe(holdRoom);
+
+    const fourthMatch = await lobbyStub.quickMatch("hard", t0 + 50);
+    expect(fourthMatch.payload.roomCode).not.toBe(holdRoom);
+  });
+
+  it("does not evict active waiting rooms at cap; returns LOBBY_FULL", async () => {
+    const lobbyStub = getLobbyDirectoryStub(env);
+    const now = Date.now();
+
+    for (let i = 0; i < MAX_PUBLIC_ROOMS; i += 1) {
+      const res = await lobbyStub.fetch("https://lobby.internal/internal/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomCode: makeRoomCode(i + 1),
+          difficulty: "medium",
+          playerCount: 1,
+          maxPlayers: 4,
+          status: "waiting",
+          createdAt: now - 10_000 + i,
+          updatedAt: now,
+        }),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const fullRes = await SELF.fetch("https://realtime.test/public/quick-match", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: TEST_ORIGIN,
+        "CF-Connecting-IP": nextTestIp(),
+      },
+      body: JSON.stringify({ difficulty: "easy" }),
+    });
+    expect(fullRes.status).toBe(503);
+    const fullBody = (await fullRes.json()) as { code?: string };
+    expect(fullBody.code).toBe("LOBBY_FULL");
+
+    const statsRes = await lobbyStub.fetch("https://lobby.internal/internal/stats");
+    expect(await statsRes.json()).toEqual({ totalCount: MAX_PUBLIC_ROOMS });
+
+    const listed = await listPublicRooms();
+    expect(listed.rooms).toHaveLength(MAX_PUBLIC_ROOMS);
+    expect(listed.rooms.every((r) => r.difficulty === "medium")).toBe(true);
+
+    // Replacing 1 active room with a stale room (>10 min old) allows evicting ONLY the stale room
+    const staleCode = makeRoomCode(1);
+    const staleRes = await lobbyStub.fetch("https://lobby.internal/internal/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomCode: staleCode,
+        difficulty: "medium",
+        playerCount: 1,
+        maxPlayers: 4,
+        status: "waiting",
+        createdAt: now - 700_000,
+        updatedAt: now - 601_000,
+      }),
+    });
+    expect(staleRes.status).toBe(200);
+
+    const recovered = await quickMatch("easy");
+    expect(recovered.status).toBe(201);
+    expect(recovered.created).toBe(true);
+    expect(LOBBY_DIRECTORY_ID).toBe("global");
+  }, 15_000);
 });

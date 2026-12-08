@@ -31,6 +31,7 @@ export default defineConfig({
         `corepack pnpm --filter @typing-game/realtime exec wrangler dev --local --ip 127.0.0.1 --port ${REALTIME_PORT} ` +
         "--var REALTIME_JWT_SECRET:e2e-jwt-secret " +
         "--var INTERNAL_SETTLEMENT_SECRET:e2e-settlement-secret " +
+        "--var REALTIME_ALLOWED_ORIGINS:http://127.0.0.1:3100 " +
         "--var COUNTDOWN_MS:1000 " +
         "--var PACER_TICK_MS:250",
       url: `${REALTIME_URL}/health`,

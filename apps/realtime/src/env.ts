@@ -15,6 +15,8 @@ export const DEFAULT_SETTLEMENT_TIMEOUT_MS = 10_000;
 export interface RealtimeEnv {
   ROOMS: DurableObjectNamespace<RoomDO>;
   LOBBY_DIRECTORY: DurableObjectNamespace<LobbyDirectoryDO>;
+  ROOM_CREATE_LIMITER: RateLimit;
+  WS_CONNECT_LIMITER: RateLimit;
   WEB_APP_URL?: string;
   REALTIME_JWT_SECRET?: string;
   INTERNAL_SETTLEMENT_SECRET?: string;

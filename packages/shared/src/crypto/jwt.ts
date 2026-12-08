@@ -2,81 +2,22 @@ import {
   RealtimeJwtPayloadSchema,
   type RealtimeJwtPayload,
 } from "../schemas/multiplayer";
+import {
+  decodeBytesBase64Url,
+  decodeJsonBase64Url,
+  encodeBase64Url,
+  encodeBytesBase64Url,
+  getSubtleCrypto,
+  importHmacKey,
+  utf8Encoder,
+} from "./encoding";
 import { signHmacSha256, verifyHmacSha256 } from "./hmac";
 
 export const REALTIME_JWT_TTL_SECONDS = 600;
 export const SETTLEMENT_TIMESTAMP_WINDOW_MS = 60_000;
 
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder("utf-8", { fatal: true });
-
-const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
 const TIMESTAMP_DIGITS_REGEX = /^\d+$/;
 const SIGNATURE_PREFIX = "sha256=";
-
-function getSubtleCrypto(): SubtleCrypto {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) {
-    throw new Error("Web Crypto SubtleCrypto is unavailable in this runtime");
-  }
-  return subtle;
-}
-
-async function importJwtHmacKey(
-  secret: string,
-  usage: "sign" | "verify",
-): Promise<CryptoKey> {
-  return getSubtleCrypto().importKey(
-    "raw",
-    textEncoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    [usage],
-  );
-}
-
-function encodeBytesBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
-function decodeBytesBase64Url(encoded: string): Uint8Array | null {
-  if (!BASE64URL_REGEX.test(encoded) || encoded.length % 4 === 1) {
-    return null;
-  }
-  const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
-  const paddingNeeded = (4 - (base64.length % 4)) % 4;
-  const padded = base64 + "=".repeat(paddingNeeded);
-
-  try {
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  } catch {
-    return null;
-  }
-}
-
-function decodeJsonBase64Url(encoded: string): unknown | null {
-  const bytes = decodeBytesBase64Url(encoded);
-  if (!bytes) {
-    return null;
-  }
-  try {
-    return JSON.parse(textDecoder.decode(bytes)) as unknown;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Signs a short-lived HS256 JWT for authenticating a user's WebSocket hello with RoomDO.
@@ -105,19 +46,17 @@ export async function signRealtimeJwt(
     exp: nowSec + ttlSec,
   });
 
-  const headerSegment = encodeBytesBase64Url(
-    textEncoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })),
+  const headerSegment = encodeBase64Url(
+    JSON.stringify({ alg: "HS256", typ: "JWT" }),
   );
-  const payloadSegment = encodeBytesBase64Url(
-    textEncoder.encode(JSON.stringify(fullPayload)),
-  );
+  const payloadSegment = encodeBase64Url(JSON.stringify(fullPayload));
   const signingInput = `${headerSegment}.${payloadSegment}`;
 
-  const key = await importJwtHmacKey(secret, "sign");
+  const key = await importHmacKey(secret, ["sign"]);
   const signatureBuffer = await getSubtleCrypto().sign(
     "HMAC",
     key,
-    textEncoder.encode(signingInput),
+    utf8Encoder.encode(signingInput),
   );
   const signatureSegment = encodeBytesBase64Url(
     new Uint8Array(signatureBuffer),
@@ -170,8 +109,8 @@ export async function verifyRealtimeJwt(
     return null;
   }
 
-  const key = await importJwtHmacKey(secret, "verify");
-  const signingInputBytes = textEncoder.encode(
+  const key = await importHmacKey(secret, ["verify"]);
+  const signingInputBytes = utf8Encoder.encode(
     `${headerSegment}.${payloadSegment}`,
   );
   const signatureOk = await getSubtleCrypto().verify(
@@ -191,7 +130,11 @@ export async function verifyRealtimeJwt(
   }
 
   const nowSec = Math.floor(options?.nowSec ?? Date.now() / 1000);
-  if (!Number.isFinite(nowSec) || parsed.data.iat > parsed.data.exp || nowSec >= parsed.data.exp) {
+  if (
+    !Number.isFinite(nowSec) ||
+    parsed.data.iat > parsed.data.exp ||
+    nowSec >= parsed.data.exp
+  ) {
     return null;
   }
 
