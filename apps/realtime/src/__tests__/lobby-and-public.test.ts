@@ -842,8 +842,8 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     guest.client.send(fin);
     await authed.client.waitForMessage("race_finished");
 
-    // Attempt 1 fired immediately -> 503
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    // Attempt 1 fired immediately after race_finished broadcast -> 503
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
 
     // Retry 1 (attempt 2) via alarm -> 503
     expect(await runDurableObjectAlarm(stub)).toBe(true);
@@ -911,7 +911,7 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     g2.client.send(fin);
     await u1.client.waitForMessage("race_finished");
     // Attempt 1 (t0): 503 -> retry 1 scheduled at +200ms
-    expect(calls).toBe(1);
+    await vi.waitFor(() => expect(calls).toBe(1));
 
     // Guest leaves -> 1 human remains on podium (podiumEndsAt at +500ms)
     await g2.client.closeAndWait();
@@ -974,7 +974,7 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
       totalKeystrokes: prompt400.text.length,
     });
     await u400.client.waitForMessage("race_finished");
-    expect(calls400).toBe(1);
+    await vi.waitFor(() => expect(calls400).toBe(1));
 
     // Next alarm is idle cleanup (not retry)
     await u400.client.closeAndWait();
@@ -1005,7 +1005,7 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
       totalKeystrokes: prompt503.text.length,
     });
     await u503.client.waitForMessage("race_finished");
-    expect(calls503).toBe(1);
+    await vi.waitFor(() => expect(calls503).toBe(1));
 
     // 3 retries
     expect(await runDurableObjectAlarm(stub503)).toBe(true);
@@ -1078,9 +1078,157 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
       totalKeystrokes: promptNet.text.length,
     });
     await uNet.client.waitForMessage("race_finished");
-    expect(netCalls).toBe(1);
+    await vi.waitFor(() => expect(netCalls).toBe(1));
 
     expect(await runDurableObjectAlarm(privStub)).toBe(true);
     expect(netCalls).toBe(2);
+  });
+
+  it("broadcasts race_finished before outbound settlement fetch resolves and passes an AbortSignal timeout", async () => {
+    let resolveFetch!: (res: Response) => void;
+    let observedSignal: AbortSignal | null | undefined;
+    const fetchPendingPromise = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_input, init) => {
+        observedSignal = init?.signal;
+        return fetchPendingPromise;
+      });
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const user = await joinAsUser(code, "usr_slow_fetch", "SlowFetchUser");
+
+    user.client.send({ type: "start_match" });
+    await user.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await user.client.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    user.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+
+    // race_finished arrives immediately while settlement fetch is still pending
+    const raceFinished = await user.client.waitForMessage("race_finished");
+    expect(raceFinished.matchId).toBe(started.matchId);
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(observedSignal).toBeInstanceOf(AbortSignal);
+
+    resolveFetch(
+      new Response(
+        JSON.stringify({ matchId: started.matchId, settledCount: 1, results: [] }),
+        { status: 200 },
+      ),
+    );
+  });
+
+  it("preserves Match 1 settlement retry when Match 2 finishes via fast rematch before Match 1 retry fires", async () => {
+    const settledMatchIds: string[] = [];
+    const attemptsByMatch = new Map<string, number>();
+    let firstMatchId: string | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        matchId: string;
+      };
+      if (firstMatchId === null) {
+        firstMatchId = body.matchId;
+      }
+      const prev = attemptsByMatch.get(body.matchId) ?? 0;
+      const attempt = prev + 1;
+      attemptsByMatch.set(body.matchId, attempt);
+
+      // Fail Match 1 on attempts 1 & 2 (pushing retry 2 to +600ms > 250ms countdown);
+      // succeed on Match 1 attempt 3 and on Match 2 attempt 1.
+      if (body.matchId === firstMatchId && attempt <= 2) {
+        return new Response("{}", { status: 503 });
+      }
+      settledMatchIds.push(body.matchId);
+      return new Response(
+        JSON.stringify({
+          matchId: body.matchId,
+          settledCount: 1,
+          results: [],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const authed = await joinAsUser(code, "usr_rematch_1", "FastRematchUser");
+    const guest = await joinAsGuest(code, "gst_rematch_2", "FastRematchGuest");
+
+    // --- Match 1 ---
+    authed.client.send({ type: "start_match" });
+    await authed.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started1 = await authed.client.waitForMessage("race_started");
+    await guest.client.waitForMessage("race_started");
+
+    const prompt1 = generatePrompt(started1.difficulty, started1.promptSeed);
+    const fin1 = {
+      type: "finish" as const,
+      correctChars: prompt1.text.length,
+      totalTypedChars: prompt1.text.length,
+      correctKeystrokes: prompt1.text.length,
+      totalKeystrokes: prompt1.text.length,
+    };
+    authed.client.send(fin1);
+    guest.client.send(fin1);
+    await authed.client.waitForMessage("race_finished");
+    await vi.waitFor(() =>
+      expect(attemptsByMatch.get(started1.matchId)).toBe(1),
+    );
+    // Run Retry 1 (+200ms) -> 503, schedules Retry 2 at +600ms
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(attemptsByMatch.get(started1.matchId)).toBe(2);
+    expect(settledMatchIds).not.toContain(started1.matchId);
+
+    // --- Immediate rematch -> Match 2 completes BEFORE Match 1's +600ms retry runs ---
+    authed.client.send({ type: "rematch" });
+    await authed.client.waitForMessage(
+      "room_snapshot",
+      (m) => m.room.status === "waiting",
+    );
+
+    authed.client.send({ type: "start_match" });
+    await authed.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started2 = await authed.client.waitForMessage("race_started");
+    await guest.client.waitForMessage("race_started");
+    expect(started2.matchId).not.toBe(started1.matchId);
+
+    const prompt2 = generatePrompt(started2.difficulty, started2.promptSeed);
+    const fin2 = {
+      type: "finish" as const,
+      correctChars: prompt2.text.length,
+      totalTypedChars: prompt2.text.length,
+      correctKeystrokes: prompt2.text.length,
+      totalKeystrokes: prompt2.text.length,
+    };
+    authed.client.send(fin2);
+    guest.client.send(fin2);
+    await authed.client.waitForMessage("race_finished");
+
+    await vi.waitFor(() =>
+      expect(settledMatchIds).toContain(started2.matchId),
+    );
+    expect(settledMatchIds).not.toContain(started1.matchId);
+
+    // Trigger alarm for Match 1's pending retry 2 -> Match 1 MUST still be delivered!
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(settledMatchIds).toContain(started1.matchId);
+    expect(settledMatchIds).toContain(started2.matchId);
+    expect(attemptsByMatch.get(started1.matchId)).toBe(3);
+    expect(attemptsByMatch.get(started2.matchId)).toBe(1);
   });
 });

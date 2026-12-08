@@ -35,6 +35,7 @@ const ROOM_STORAGE_KEY = "room";
 const MIN_RACE_DURATION_MS = 500;
 const PACER_BOT_PLAYER_ID = "bot:pacer";
 const MAX_SETTLEMENT_RETRIES = 3;
+const MAX_PENDING_SETTLEMENTS = 10;
 const PUBLIC_PODIUM_CLOSED_REASON =
   "Not enough players remaining for another match. Re-queue via Quick Match or start a solo Pacer Bot sprint.";
 const textDecoder = new TextDecoder();
@@ -52,6 +53,7 @@ export interface RoomPlayerRecord extends RoomPlayerState {
 }
 
 export interface PendingSettlementState {
+  matchId: string;
   payloadJson: string;
   attempts: number;
   nextRetryAt: number;
@@ -78,7 +80,7 @@ export interface RoomDurableState {
   pacerNextTickAt: number | null;
   idleCleanupAt: number | null;
   reconnectDeadlines: Record<string, number>;
-  pendingSettlement: PendingSettlementState | null;
+  pendingSettlements: PendingSettlementState[];
   players: RoomPlayerRecord[];
 }
 
@@ -211,8 +213,8 @@ function generatePromptSeed(): number {
 function getNextAlarmTimestamp(state: RoomDurableState): number | null {
   const candidates: number[] = [];
 
-  if (state.pendingSettlement !== null) {
-    candidates.push(state.pendingSettlement.nextRetryAt);
+  for (const entry of state.pendingSettlements) {
+    candidates.push(entry.nextRetryAt);
   }
 
   if (state.status === "closed") {
@@ -293,6 +295,9 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         await this.ctx.storage.get<RoomDurableState>(ROOM_STORAGE_KEY);
       if (stored) {
         stored.pacerNextTickAt = stored.pacerNextTickAt ?? null;
+        stored.pendingSettlements = Array.isArray(stored.pendingSettlements)
+          ? stored.pendingSettlements
+          : [];
       }
       this.roomState = stored ?? null;
     }
@@ -438,6 +443,18 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
   }
 
+  private async cleanupClosedRoomIfSettled(
+    state: RoomDurableState,
+  ): Promise<void> {
+    if (state.pendingSettlements.length === 0) {
+      this.roomState = null;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+    } else {
+      await this.persistAndSchedule();
+    }
+  }
+
   private async closeRoomOrDeferCleanup(
     state: RoomDurableState,
     reason: string,
@@ -448,14 +465,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
     state.status = "closed";
     state.idleCleanupAt = null;
-
-    if (state.pendingSettlement === null) {
-      this.roomState = null;
-      await this.ctx.storage.deleteAlarm();
-      await this.ctx.storage.deleteAll();
-    } else {
-      await this.persistAndSchedule();
-    }
+    await this.cleanupClosedRoomIfSettled(state);
   }
 
   private async persistAndBroadcastCountdown(
@@ -632,23 +642,29 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
 
   private async sendSettlementAttempt(
     state: RoomDurableState,
-    rawBody: string,
-    priorAttempts: number,
+    entry: PendingSettlementState,
     now: number,
   ): Promise<void> {
+    const removeEntry = (): void => {
+      state.pendingSettlements = state.pendingSettlements.filter(
+        (item) => item.matchId !== entry.matchId,
+      );
+    };
+
     const baseUrl = this.env.WEB_APP_URL?.trim().replace(/\/+$/, "");
     const secret = this.env.INTERNAL_SETTLEMENT_SECRET?.trim();
     if (!baseUrl || !secret) {
-      state.pendingSettlement = null;
+      removeEntry();
       return;
     }
 
-    const attemptNumber = priorAttempts + 1;
+    const timers = getRoomTimers(this.env);
+    const attemptNumber = entry.attempts + 1;
     let shouldRetry = false;
 
     try {
       const { timestamp, signature } = await signSettlementPayload(
-        rawBody,
+        entry.payloadJson,
         secret,
         Date.now(),
       );
@@ -659,7 +675,8 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           "X-Timestamp": timestamp,
           "X-Signature": signature,
         },
-        body: rawBody,
+        body: entry.payloadJson,
+        signal: AbortSignal.timeout(timers.settlementTimeoutMs),
       });
       await response.body?.cancel().catch(() => undefined);
 
@@ -667,7 +684,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         response.ok ||
         (response.status >= 400 && response.status < 500)
       ) {
-        state.pendingSettlement = null;
+        removeEntry();
         return;
       }
 
@@ -679,23 +696,31 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
 
     if (shouldRetry && attemptNumber <= MAX_SETTLEMENT_RETRIES) {
-      const timers = getRoomTimers(this.env);
       const delay = timers.settlementRetryBaseMs * 2 ** (attemptNumber - 1);
-      state.pendingSettlement = {
-        payloadJson: rawBody,
-        attempts: attemptNumber,
-        nextRetryAt: now + delay,
-      };
+      entry.attempts = attemptNumber;
+      entry.nextRetryAt = now + delay;
       return;
     }
 
-    state.pendingSettlement = null;
+    removeEntry();
   }
 
-  private async dispatchSettlement(
+  private async processDueSettlements(
     state: RoomDurableState,
     now: number,
+    allowedMatchIds?: ReadonlySet<string>,
   ): Promise<void> {
+    const dueEntries = state.pendingSettlements.filter(
+      (entry) =>
+        now >= entry.nextRetryAt &&
+        (!allowedMatchIds || allowedMatchIds.has(entry.matchId)),
+    );
+    for (const entry of dueEntries) {
+      await this.sendSettlementAttempt(state, entry, now);
+    }
+  }
+
+  private enqueueSettlement(state: RoomDurableState, now: number): void {
     const baseUrl = this.env.WEB_APP_URL?.trim().replace(/\/+$/, "");
     const secret = this.env.INTERNAL_SETTLEMENT_SECRET?.trim();
     if (!baseUrl || !secret || !state.matchId) {
@@ -711,6 +736,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     );
 
     if (authenticatedFinishers.length === 0) {
+      return;
+    }
+
+    if (state.pendingSettlements.some((s) => s.matchId === state.matchId)) {
       return;
     }
 
@@ -740,8 +769,15 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       results,
     });
 
-    const rawBody = JSON.stringify(requestPayload);
-    await this.sendSettlementAttempt(state, rawBody, 0, now);
+    while (state.pendingSettlements.length >= MAX_PENDING_SETTLEMENTS) {
+      state.pendingSettlements.shift();
+    }
+    state.pendingSettlements.push({
+      matchId: state.matchId,
+      payloadJson: JSON.stringify(requestPayload),
+      attempts: 0,
+      nextRetryAt: now,
+    });
   }
 
   private async transitionToFinished(
@@ -765,10 +801,11 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       this.transferPrivateHost(state);
     }
 
+    this.enqueueSettlement(state, now);
+
     if (state.visibility === "public") {
       await this.syncLobbyDirectory(state, now);
     }
-    await this.dispatchSettlement(state, now);
     await this.persistAndSchedule();
 
     const results = buildSortedResults(state.players);
@@ -780,6 +817,14 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       results,
     });
     this.broadcastSnapshots(state);
+
+    if (
+      state.matchId &&
+      state.pendingSettlements.some((entry) => entry.matchId === state.matchId)
+    ) {
+      await this.processDueSettlements(state, now, new Set([state.matchId]));
+      await this.persistAndSchedule();
+    }
   }
 
   private async maybeFinishRace(
@@ -918,7 +963,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           pacerNextTickAt: null,
           idleCleanupAt: parsed.data.createdAt + timers.idleCleanupMs,
           reconnectDeadlines: {},
-          pendingSettlement: null,
+          pendingSettlements: [],
           players: [],
         };
 
@@ -1663,7 +1708,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
   override async alarm(): Promise<void> {
     return this.enqueue(async () => {
       const state = await this.loadState();
-      if (!state || (state.status === "closed" && !state.pendingSettlement)) {
+      if (
+        !state ||
+        (state.status === "closed" && state.pendingSettlements.length === 0)
+      ) {
         return;
       }
 
@@ -1686,29 +1734,23 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         state.status !== "closed" &&
         state.idleCleanupAt !== null &&
         effectiveNow >= state.idleCleanupAt;
-      const enteredWithDueSettlement =
-        state.pendingSettlement !== null &&
-        effectiveNow >= state.pendingSettlement.nextRetryAt;
+      const dueSettlementMatchIds = new Set(
+        state.pendingSettlements
+          .filter((entry) => effectiveNow >= entry.nextRetryAt)
+          .map((entry) => entry.matchId),
+      );
       const timers = getRoomTimers(this.env);
       let shouldBroadcastSnapshots = false;
 
-      // 0. Process pending settlement retry
-      if (enteredWithDueSettlement && state.pendingSettlement) {
-        const pending = state.pendingSettlement;
-        await this.sendSettlementAttempt(
+      // 0. Process pending settlement retries
+      if (dueSettlementMatchIds.size > 0) {
+        await this.processDueSettlements(
           state,
-          pending.payloadJson,
-          pending.attempts,
           effectiveNow,
+          dueSettlementMatchIds,
         );
         if (state.status === "closed") {
-          if (state.pendingSettlement === null) {
-            this.roomState = null;
-            await this.ctx.storage.deleteAlarm();
-            await this.ctx.storage.deleteAll();
-          } else {
-            await this.persistAndSchedule();
-          }
+          await this.cleanupClosedRoomIfSettled(state);
           return;
         }
       }

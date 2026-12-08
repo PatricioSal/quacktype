@@ -10,6 +10,7 @@ export const DEFAULT_AUTO_START_FULL_MS = 3_000;
 export const DEFAULT_PODIUM_MS = 15_000;
 export const DEFAULT_PACER_TICK_MS = 500;
 export const DEFAULT_SETTLEMENT_RETRY_BASE_MS = 1_000;
+export const DEFAULT_SETTLEMENT_TIMEOUT_MS = 10_000;
 
 export interface RealtimeEnv {
   ROOMS: DurableObjectNamespace<RoomDO>;
@@ -27,6 +28,7 @@ export interface RealtimeEnv {
   PODIUM_MS?: string;
   PACER_TICK_MS?: string;
   SETTLEMENT_RETRY_BASE_MS?: string;
+  SETTLEMENT_TIMEOUT_MS?: string;
 }
 
 export interface RoomTimersConfig {
@@ -39,6 +41,7 @@ export interface RoomTimersConfig {
   podiumMs: number;
   pacerTickMs: number;
   settlementRetryBaseMs: number;
+  settlementTimeoutMs: number;
 }
 
 declare global {
@@ -80,6 +83,10 @@ export function getRoomTimers(env: RealtimeEnv): RoomTimersConfig {
     settlementRetryBaseMs: parsePositiveInt(
       env.SETTLEMENT_RETRY_BASE_MS,
       DEFAULT_SETTLEMENT_RETRY_BASE_MS,
+    ),
+    settlementTimeoutMs: parsePositiveInt(
+      env.SETTLEMENT_TIMEOUT_MS,
+      DEFAULT_SETTLEMENT_TIMEOUT_MS,
     ),
   };
 }
