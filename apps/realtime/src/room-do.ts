@@ -2,17 +2,20 @@ import { DurableObject } from "cloudflare:workers";
 import {
   ClientWsHelloMessageSchema,
   ClientWsMessageSchema,
+  DifficultySchema,
+  InternalSettlementRequestSchema,
   MAX_PLAYERS,
   RoomCodeSchema,
   RoomVisibilitySchema,
-  DifficultySchema,
   WS_CLOSE_CODES,
   WS_RATE_LIMIT_PER_SEC,
   calculateMetrics,
   generatePrompt,
+  signSettlementPayload,
   verifyRealtimeJwt,
   type ClientWsMessage,
   type Difficulty,
+  type InternalSettlementPlayer,
   type PacerBotSpeed,
   type PlayerRoleInRoom,
   type RoomPlayerState,
@@ -25,9 +28,15 @@ import {
 } from "@typing-game/shared";
 import { z } from "zod";
 import { getRoomTimers, type RealtimeEnv } from "./env";
+import { getLobbyDirectoryStub } from "./lobby-directory-do";
+import { computePacerBotProgress } from "./pacer-bot";
 
 const ROOM_STORAGE_KEY = "room";
 const MIN_RACE_DURATION_MS = 500;
+const PACER_BOT_PLAYER_ID = "bot:pacer";
+const MAX_SETTLEMENT_RETRIES = 3;
+const PUBLIC_PODIUM_CLOSED_REASON =
+  "Not enough players remaining for another match. Re-queue via Quick Match or start a solo Pacer Bot sprint.";
 const textDecoder = new TextDecoder();
 
 const InitRoomPayloadSchema = z.object({
@@ -66,6 +75,7 @@ export interface RoomDurableState {
   raceDeadlineAt: number | null;
   autoStartEndsAt: number | null;
   podiumEndsAt: number | null;
+  pacerNextTickAt: number | null;
   idleCleanupAt: number | null;
   reconnectDeadlines: Record<string, number>;
   pendingSettlement: PendingSettlementState | null;
@@ -93,10 +103,13 @@ function createInitialAttachment(): SocketAttachment {
 function readAttachment(ws: WebSocket): SocketAttachment {
   const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null;
   return {
-    socketId: typeof raw?.socketId === "string" ? raw.socketId : crypto.randomUUID(),
+    socketId:
+      typeof raw?.socketId === "string" ? raw.socketId : crypto.randomUUID(),
     authenticated: raw?.authenticated === true,
     playerId: typeof raw?.playerId === "string" ? raw.playerId : null,
-    rateTimestamps: Array.isArray(raw?.rateTimestamps) ? raw.rateTimestamps : [],
+    rateTimestamps: Array.isArray(raw?.rateTimestamps)
+      ? raw.rateTimestamps
+      : [],
     superseded: raw?.superseded === true,
   };
 }
@@ -136,6 +149,33 @@ function toPublicPlayerState(record: RoomPlayerRecord): RoomPlayerState {
   };
 }
 
+function formatPacerBotName(speed: PacerBotSpeed): string {
+  return `Pacer Bot (${speed} WPM)`;
+}
+
+function createPacerBotPlayer(
+  speed: PacerBotSpeed,
+  now: number,
+): RoomPlayerRecord {
+  return {
+    playerId: PACER_BOT_PLAYER_ID,
+    displayName: formatPacerBotName(speed),
+    isGuest: false,
+    role: "bot",
+    status: "connected",
+    isHost: false,
+    completedWords: 0,
+    charIndex: 0,
+    wpmTenths: 0,
+    grossWpmTenths: 0,
+    accuracyBps: 10_000,
+    placement: null,
+    durationMs: null,
+    finishedAt: null,
+    joinedAt: now,
+  };
+}
+
 function resetPlayerRoundStats(
   player: RoomPlayerRecord,
   roleOverride?: PlayerRoleInRoom,
@@ -171,6 +211,14 @@ function generatePromptSeed(): number {
 function getNextAlarmTimestamp(state: RoomDurableState): number | null {
   const candidates: number[] = [];
 
+  if (state.pendingSettlement !== null) {
+    candidates.push(state.pendingSettlement.nextRetryAt);
+  }
+
+  if (state.status === "closed") {
+    return candidates.length === 0 ? null : Math.min(...candidates);
+  }
+
   if (state.status === "countdown" && state.countdownEndsAt !== null) {
     candidates.push(state.countdownEndsAt);
   }
@@ -179,8 +227,16 @@ function getNextAlarmTimestamp(state: RoomDurableState): number | null {
       candidates.push(deadline);
     }
   }
-  if (state.status === "racing" && state.raceDeadlineAt !== null) {
-    candidates.push(state.raceDeadlineAt);
+  if (state.status === "racing") {
+    if (state.pacerBotEnabled && state.pacerNextTickAt !== null) {
+      candidates.push(state.pacerNextTickAt);
+    }
+    if (state.raceDeadlineAt !== null) {
+      candidates.push(state.raceDeadlineAt);
+    }
+  }
+  if (state.status === "finished" && state.podiumEndsAt !== null) {
+    candidates.push(state.podiumEndsAt);
   }
   if (state.idleCleanupAt !== null) {
     candidates.push(state.idleCleanupAt);
@@ -192,7 +248,9 @@ function getNextAlarmTimestamp(state: RoomDurableState): number | null {
   return Math.min(...candidates);
 }
 
-function buildSortedResults(players: readonly RoomPlayerRecord[]): RoomPlayerState[] {
+function buildSortedResults(
+  players: readonly RoomPlayerRecord[],
+): RoomPlayerState[] {
   return players
     .filter((p) => p.role === "racer" || p.role === "bot")
     .slice()
@@ -213,7 +271,8 @@ function buildSortedResults(players: readonly RoomPlayerRecord[]): RoomPlayerSta
 
 /**
  * Per-room SQLite-backed Durable Object managing WebSocket Hibernation sessions,
- * 4-player capacity, host controls, Strict Word Lock finish verification, and room timers.
+ * 4-player capacity, public auto-start & podium lifecycle, Pacer Bot ticks,
+ * Strict Word Lock finish verification, and signed match settlement retries.
  */
 export class RoomDO extends DurableObject<RealtimeEnv> {
   private roomState: RoomDurableState | null | undefined = undefined;
@@ -230,7 +289,11 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
 
   private async loadState(): Promise<RoomDurableState | null> {
     if (this.roomState === undefined) {
-      const stored = await this.ctx.storage.get<RoomDurableState>(ROOM_STORAGE_KEY);
+      const stored =
+        await this.ctx.storage.get<RoomDurableState>(ROOM_STORAGE_KEY);
+      if (stored) {
+        stored.pacerNextTickAt = stored.pacerNextTickAt ?? null;
+      }
       this.roomState = stored ?? null;
     }
     return this.roomState;
@@ -249,6 +312,39 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     } else {
       await this.ctx.storage.setAlarm(nextAlarm);
     }
+  }
+
+  private async syncLobbyDirectory(
+    state: RoomDurableState,
+    now: number,
+  ): Promise<void> {
+    if (state.visibility !== "public" || state.status === "closed") {
+      return;
+    }
+    const stub = getLobbyDirectoryStub(this.env);
+    const res = await stub.fetch("https://lobby.internal/internal/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomCode: state.roomCode,
+        difficulty: state.difficulty,
+        playerCount: Math.min(MAX_PLAYERS, state.players.length),
+        maxPlayers: MAX_PLAYERS,
+        status: state.status,
+        createdAt: state.createdAt,
+        updatedAt: now,
+      }),
+    });
+    await res.body?.cancel().catch(() => undefined);
+  }
+
+  private async removeFromLobbyDirectory(roomCode: string): Promise<void> {
+    const stub = getLobbyDirectoryStub(this.env);
+    const res = await stub.fetch(
+      `https://lobby.internal/internal/rooms/${encodeURIComponent(roomCode)}`,
+      { method: "DELETE" },
+    );
+    await res.body?.cancel().catch(() => undefined);
   }
 
   private getConnectedHumanIds(): Set<string> {
@@ -328,6 +424,126 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     closeSocket(ws, closeCode, message);
   }
 
+  private closeAllAuthenticatedSockets(reason: string, code: number): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = readAttachment(ws);
+      if (!att.superseded) {
+        att.superseded = true;
+        ws.serializeAttachment(att);
+        if (att.authenticated) {
+          sendJson(ws, { type: "room_closed", reason });
+        }
+        closeSocket(ws, code, reason);
+      }
+    }
+  }
+
+  private async closeRoomOrDeferCleanup(
+    state: RoomDurableState,
+    reason: string,
+  ): Promise<void> {
+    this.closeAllAuthenticatedSockets(reason, WS_CLOSE_CODES.ROOM_CLOSED);
+    if (state.visibility === "public") {
+      await this.removeFromLobbyDirectory(state.roomCode);
+    }
+    state.status = "closed";
+    state.idleCleanupAt = null;
+
+    if (state.pendingSettlement === null) {
+      this.roomState = null;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+    } else {
+      await this.persistAndSchedule();
+    }
+  }
+
+  private async persistAndBroadcastCountdown(
+    state: RoomDurableState,
+    durationMs: number,
+  ): Promise<void> {
+    await this.persistAndSchedule();
+    this.broadcastSnapshots(state);
+    this.broadcastMessage({
+      type: "countdown",
+      secondsRemaining: Math.ceil(durationMs / 1000),
+      endsAt: state.countdownEndsAt!,
+    });
+  }
+
+  private upsertPacerBot(
+    state: RoomDurableState,
+    speed: PacerBotSpeed,
+    now: number,
+  ): void {
+    const existingBot = state.players.find(
+      (p) => p.playerId === PACER_BOT_PLAYER_ID,
+    );
+    if (existingBot) {
+      existingBot.displayName = formatPacerBotName(speed);
+      existingBot.role = "bot";
+      resetPlayerRoundStats(existingBot, "bot");
+      return;
+    }
+    state.players.push(createPacerBotPlayer(speed, now));
+  }
+
+  private removePacerBot(state: RoomDurableState): void {
+    state.players = state.players.filter((p) => p.role !== "bot");
+  }
+
+  private beginCountdownRound(
+    state: RoomDurableState,
+    durationMs: number,
+    now: number,
+  ): void {
+    const seed = generatePromptSeed();
+    const prompt = generatePrompt(state.difficulty, seed);
+
+    for (const p of state.players) {
+      if (p.role === "racer" || p.role === "bot") {
+        resetPlayerRoundStats(p);
+      }
+    }
+
+    state.status = "countdown";
+    state.matchId = crypto.randomUUID();
+    state.promptSeed = seed;
+    state.totalWords = prompt.words.length;
+    state.promptLength = prompt.text.length;
+    state.isRanked = computeIsRanked(state);
+    state.countdownEndsAt = now + durationMs;
+    state.autoStartEndsAt =
+      state.visibility === "public" ? state.countdownEndsAt : null;
+    state.raceStartedAt = null;
+    state.raceDeadlineAt = null;
+    state.podiumEndsAt = null;
+    state.pacerNextTickAt = null;
+    state.idleCleanupAt = null;
+    state.reconnectDeadlines = {};
+  }
+
+  private cancelPublicAutoStartToWaiting(state: RoomDurableState): void {
+    for (const p of state.players) {
+      if (p.role === "racer") {
+        resetPlayerRoundStats(p, "racer");
+      }
+    }
+    state.status = "waiting";
+    state.matchId = null;
+    state.promptSeed = null;
+    state.totalWords = 0;
+    state.promptLength = 0;
+    state.countdownEndsAt = null;
+    state.autoStartEndsAt = null;
+    state.raceStartedAt = null;
+    state.raceDeadlineAt = null;
+    state.podiumEndsAt = null;
+    state.pacerNextTickAt = null;
+    state.reconnectDeadlines = {};
+    state.isRanked = computeIsRanked(state);
+  }
+
   private transferPrivateHost(state: RoomDurableState): void {
     if (state.visibility !== "private") {
       return;
@@ -361,10 +577,17 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
   }
 
-  private supersedeExistingSockets(playerId: string, keepSocketId: string): void {
+  private supersedeExistingSockets(
+    playerId: string,
+    keepSocketId: string,
+  ): void {
     for (const other of this.ctx.getWebSockets()) {
       const att = readAttachment(other);
-      if (att.socketId !== keepSocketId && att.playerId === playerId && !att.superseded) {
+      if (
+        att.socketId !== keepSocketId &&
+        att.playerId === playerId &&
+        !att.superseded
+      ) {
         att.superseded = true;
         other.serializeAttachment(att);
         closeSocket(other, 1000, "Superseded by newer connection");
@@ -407,15 +630,146 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     await this.handleDisconnect(att.playerId, Date.now());
   }
 
-  private transitionToFinished(state: RoomDurableState, now: number): void {
+  private async sendSettlementAttempt(
+    state: RoomDurableState,
+    rawBody: string,
+    priorAttempts: number,
+    now: number,
+  ): Promise<void> {
+    const baseUrl = this.env.WEB_APP_URL?.trim().replace(/\/+$/, "");
+    const secret = this.env.INTERNAL_SETTLEMENT_SECRET?.trim();
+    if (!baseUrl || !secret) {
+      state.pendingSettlement = null;
+      return;
+    }
+
+    const attemptNumber = priorAttempts + 1;
+    let shouldRetry = false;
+
+    try {
+      const { timestamp, signature } = await signSettlementPayload(
+        rawBody,
+        secret,
+        Date.now(),
+      );
+      const response = await fetch(`${baseUrl}/api/internal/matches/settle`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Timestamp": timestamp,
+          "X-Signature": signature,
+        },
+        body: rawBody,
+      });
+      await response.body?.cancel().catch(() => undefined);
+
+      if (
+        response.ok ||
+        (response.status >= 400 && response.status < 500)
+      ) {
+        state.pendingSettlement = null;
+        return;
+      }
+
+      if (response.status >= 500) {
+        shouldRetry = true;
+      }
+    } catch {
+      shouldRetry = true;
+    }
+
+    if (shouldRetry && attemptNumber <= MAX_SETTLEMENT_RETRIES) {
+      const timers = getRoomTimers(this.env);
+      const delay = timers.settlementRetryBaseMs * 2 ** (attemptNumber - 1);
+      state.pendingSettlement = {
+        payloadJson: rawBody,
+        attempts: attemptNumber,
+        nextRetryAt: now + delay,
+      };
+      return;
+    }
+
+    state.pendingSettlement = null;
+  }
+
+  private async dispatchSettlement(
+    state: RoomDurableState,
+    now: number,
+  ): Promise<void> {
+    const baseUrl = this.env.WEB_APP_URL?.trim().replace(/\/+$/, "");
+    const secret = this.env.INTERNAL_SETTLEMENT_SECRET?.trim();
+    if (!baseUrl || !secret || !state.matchId) {
+      return;
+    }
+
+    const authenticatedFinishers = state.players.filter(
+      (p) =>
+        !p.isGuest &&
+        p.role === "racer" &&
+        p.status === "finished" &&
+        p.playerId.startsWith("user:"),
+    );
+
+    if (authenticatedFinishers.length === 0) {
+      return;
+    }
+
+    const humanPlayerCount = state.players.filter(
+      (p) => p.role === "racer",
+    ).length;
+
+    const results: InternalSettlementPlayer[] = authenticatedFinishers.map(
+      (p) => ({
+        userId: p.playerId.slice("user:".length),
+        wpmTenths: p.wpmTenths,
+        grossWpmTenths: p.grossWpmTenths ?? p.wpmTenths,
+        accuracyBps: p.accuracyBps,
+        durationMs: p.durationMs ?? MIN_RACE_DURATION_MS,
+        wordsTyped: p.completedWords,
+        placement: p.placement,
+        telemetrySummary: p.telemetrySummary ?? null,
+      }),
+    );
+
+    const requestPayload = InternalSettlementRequestSchema.parse({
+      matchId: state.matchId,
+      roomType: state.visibility,
+      difficulty: state.difficulty,
+      humanPlayerCount,
+      pacerBotEnabled: state.pacerBotEnabled,
+      results,
+    });
+
+    const rawBody = JSON.stringify(requestPayload);
+    await this.sendSettlementAttempt(state, rawBody, 0, now);
+  }
+
+  private async transitionToFinished(
+    state: RoomDurableState,
+    now: number,
+  ): Promise<void> {
     const timers = getRoomTimers(this.env);
     state.status = "finished";
     state.countdownEndsAt = null;
+    state.autoStartEndsAt = null;
     state.raceDeadlineAt = null;
+    state.pacerNextTickAt = null;
     state.reconnectDeadlines = {};
-    state.idleCleanupAt = now + timers.idleCleanupMs;
 
-    this.transferPrivateHost(state);
+    if (state.visibility === "public") {
+      state.podiumEndsAt = now + timers.podiumMs;
+      state.idleCleanupAt = null;
+    } else {
+      state.podiumEndsAt = null;
+      state.idleCleanupAt = now + timers.idleCleanupMs;
+      this.transferPrivateHost(state);
+    }
+
+    if (state.visibility === "public") {
+      await this.syncLobbyDirectory(state, now);
+    }
+    await this.dispatchSettlement(state, now);
+    await this.persistAndSchedule();
 
     const results = buildSortedResults(state.players);
     this.broadcastMessage({
@@ -428,7 +782,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     this.broadcastSnapshots(state);
   }
 
-  private maybeFinishRace(state: RoomDurableState, now: number): boolean {
+  private async maybeFinishRace(
+    state: RoomDurableState,
+    now: number,
+  ): Promise<boolean> {
     if (state.status !== "racing" && state.status !== "countdown") {
       return false;
     }
@@ -444,7 +801,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     if (!allDone) {
       return false;
     }
-    this.transitionToFinished(state, now);
+    await this.transitionToFinished(state, now);
     return true;
   }
 
@@ -469,10 +826,25 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     const player = state.players[playerIdx]!;
     const timers = getRoomTimers(this.env);
 
-    if (player.role === "spectator" || state.status === "waiting") {
+    if (
+      player.role === "spectator" ||
+      state.status === "waiting" ||
+      (state.visibility === "public" && state.status === "countdown")
+    ) {
       state.players.splice(playerIdx, 1);
+      if (state.visibility === "public" && state.status === "countdown") {
+        const remainingRacers = state.players.filter(
+          (p) => p.role === "racer",
+        ).length;
+        if (remainingRacers < 2) {
+          this.cancelPublicAutoStartToWaiting(state);
+        }
+      }
       state.isRanked = computeIsRanked(state);
       this.transferPrivateHost(state);
+      if (state.visibility === "public") {
+        await this.syncLobbyDirectory(state, now);
+      }
     } else if (state.status === "finished") {
       player.isHost = false;
       this.transferPrivateHost(state);
@@ -488,7 +860,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
 
     if (this.getConnectedHumanIds().size === 0) {
-      if (state.status === "waiting" || state.status === "finished") {
+      if (
+        state.status === "waiting" ||
+        (state.visibility === "private" && state.status === "finished")
+      ) {
         state.idleCleanupAt = now + timers.idleCleanupMs;
       }
     }
@@ -510,7 +885,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         }
         const parsed = InitRoomPayloadSchema.safeParse(body);
         if (!parsed.success) {
-          return Response.json({ error: "INVALID_INIT_PAYLOAD" }, { status: 400 });
+          return Response.json(
+            { error: "INVALID_INIT_PAYLOAD" },
+            { status: 400 },
+          );
         }
 
         const existing = await this.loadState();
@@ -537,6 +915,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           raceDeadlineAt: null,
           autoStartEndsAt: null,
           podiumEndsAt: null,
+          pacerNextTickAt: null,
           idleCleanupAt: parsed.data.createdAt + timers.idleCleanupMs,
           reconnectDeadlines: {},
           pendingSettlement: null,
@@ -749,7 +1128,8 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       return;
     }
 
-    if (state.players.length >= MAX_PLAYERS) {
+    const humanCount = state.players.filter((p) => p.role !== "bot").length;
+    if (humanCount >= MAX_PLAYERS) {
       this.rejectSocket(
         ws,
         att,
@@ -760,8 +1140,30 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       return;
     }
 
+    if (state.players.length >= MAX_PLAYERS) {
+      if (state.status === "waiting" && state.pacerBotEnabled) {
+        state.pacerBotEnabled = false;
+        this.removePacerBot(state);
+      } else {
+        this.rejectSocket(
+          ws,
+          att,
+          "ROOM_FULL",
+          `Room is full (max ${MAX_PLAYERS} players)`,
+          WS_CLOSE_CODES.ROOM_FULL,
+        );
+        return;
+      }
+    }
+
+    const isPublicCountdownJoin =
+      state.visibility === "public" &&
+      state.status === "countdown" &&
+      !state.pacerBotEnabled;
     const role: PlayerRoleInRoom =
-      state.status === "waiting" ? "racer" : "spectator";
+      state.status === "waiting" || isPublicCountdownJoin
+        ? "racer"
+        : "spectator";
     const isHost =
       state.visibility === "private" &&
       !state.players.some((p) => p.isHost && p.role !== "bot");
@@ -787,6 +1189,49 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     if (state.status !== "finished") {
       state.idleCleanupAt = null;
     }
+
+    const timers = getRoomTimers(this.env);
+    let countdownMessage: Extract<ServerWsMessage, { type: "countdown" }> | null =
+      null;
+
+    if (state.visibility === "public" && !state.pacerBotEnabled) {
+      const humanRacers = state.players.filter(
+        (p) => p.role === "racer",
+      ).length;
+      if (state.status === "waiting" && humanRacers >= 2) {
+        const durationMs =
+          humanRacers >= MAX_PLAYERS
+            ? timers.autoStartFullMs
+            : timers.autoStartMs;
+        this.beginCountdownRound(state, durationMs, now);
+        countdownMessage = {
+          type: "countdown",
+          secondsRemaining: Math.ceil(durationMs / 1000),
+          endsAt: state.countdownEndsAt!,
+        };
+      } else if (
+        state.status === "countdown" &&
+        state.countdownEndsAt !== null
+      ) {
+        if (humanRacers >= MAX_PLAYERS) {
+          const accelerated = Math.min(
+            state.countdownEndsAt,
+            now + timers.autoStartFullMs,
+          );
+          state.countdownEndsAt = accelerated;
+          state.autoStartEndsAt = accelerated;
+        }
+        countdownMessage = {
+          type: "countdown",
+          secondsRemaining: Math.max(
+            0,
+            Math.ceil((state.countdownEndsAt - now) / 1000),
+          ),
+          endsAt: state.countdownEndsAt,
+        };
+      }
+    }
+
     if (state.status === "waiting" || state.status === "countdown") {
       state.isRanked = computeIsRanked(state);
     }
@@ -795,8 +1240,14 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     att.playerId = playerId;
     ws.serializeAttachment(att);
 
+    if (state.visibility === "public") {
+      await this.syncLobbyDirectory(state, now);
+    }
     await this.persistAndSchedule();
     this.broadcastSnapshots(state);
+    if (countdownMessage) {
+      this.broadcastMessage(countdownMessage);
+    }
   }
 
   private async handleAuthenticatedMessage(
@@ -873,6 +1324,54 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         return;
       }
 
+      case "configure_pacer_bot": {
+        if (state.visibility !== "private" || !player.isHost) {
+          sendJson(ws, {
+            type: "error",
+            code: "FORBIDDEN",
+            message: "Only the room host can configure Pacer Bot",
+          });
+          return;
+        }
+        if (state.status !== "waiting") {
+          sendJson(ws, {
+            type: "error",
+            code: "INVALID_STATE",
+            message: "Pacer Bot can only be configured while waiting",
+          });
+          return;
+        }
+
+        if (msg.enabled) {
+          const humanCount = state.players.filter(
+            (p) => p.role !== "bot",
+          ).length;
+          if (humanCount >= MAX_PLAYERS) {
+            sendJson(ws, {
+              type: "error",
+              code: "INVALID_STATE",
+              message: `Cannot enable Pacer Bot when ${MAX_PLAYERS} human players are present`,
+            });
+            return;
+          }
+          const speed = msg.targetWpm ?? state.pacerBotSpeed;
+          state.pacerBotEnabled = true;
+          state.pacerBotSpeed = speed;
+          this.upsertPacerBot(state, speed, now);
+        } else {
+          state.pacerBotEnabled = false;
+          if (msg.targetWpm !== undefined) {
+            state.pacerBotSpeed = msg.targetWpm;
+          }
+          this.removePacerBot(state);
+        }
+
+        state.isRanked = computeIsRanked(state);
+        await this.persistAndSchedule();
+        this.broadcastSnapshots(state);
+        return;
+      }
+
       case "start_match": {
         if (state.visibility !== "private" || !player.isHost) {
           sendJson(ws, {
@@ -900,45 +1399,62 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         }
 
         const timers = getRoomTimers(this.env);
-        const seed = generatePromptSeed();
-        const prompt = generatePrompt(state.difficulty, seed);
-
-        for (const p of state.players) {
-          if (p.role === "racer" || p.role === "bot") {
-            resetPlayerRoundStats(p);
-          }
-        }
-
-        state.status = "countdown";
-        state.matchId = crypto.randomUUID();
-        state.promptSeed = seed;
-        state.totalWords = prompt.words.length;
-        state.promptLength = prompt.text.length;
-        state.isRanked = computeIsRanked(state);
-        state.countdownEndsAt = now + timers.countdownMs;
-        state.raceStartedAt = null;
-        state.raceDeadlineAt = null;
-        state.podiumEndsAt = null;
-        state.idleCleanupAt = null;
-        state.reconnectDeadlines = {};
-
-        await this.persistAndSchedule();
-        this.broadcastSnapshots(state);
-        this.broadcastMessage({
-          type: "countdown",
-          secondsRemaining: Math.ceil(timers.countdownMs / 1000),
-          endsAt: state.countdownEndsAt,
-        });
+        this.beginCountdownRound(state, timers.countdownMs, now);
+        await this.persistAndBroadcastCountdown(state, timers.countdownMs);
         return;
       }
 
-      case "configure_pacer_bot":
       case "start_pacer_match": {
-        sendJson(ws, {
-          type: "error",
-          code: "INVALID_STATE",
-          message: "Pacer bot support is not enabled yet",
-        });
+        if (state.status !== "waiting") {
+          sendJson(ws, {
+            type: "error",
+            code: "INVALID_STATE",
+            message: "Pacer Bot match can only start from waiting state",
+          });
+          return;
+        }
+        if (state.visibility === "private" && !player.isHost) {
+          sendJson(ws, {
+            type: "error",
+            code: "FORBIDDEN",
+            message: "Only the room host can start a Pacer Bot match",
+          });
+          return;
+        }
+
+        const humanCount = state.players.filter((p) => p.role !== "bot").length;
+        if (state.visibility === "public" && humanCount > 1) {
+          sendJson(ws, {
+            type: "error",
+            code: "INVALID_STATE",
+            message: "Solo Pacer Bot sprint requires a single player",
+          });
+          return;
+        }
+        if (humanCount >= MAX_PLAYERS) {
+          sendJson(ws, {
+            type: "error",
+            code: "INVALID_STATE",
+            message: `Cannot start Pacer Bot match when ${MAX_PLAYERS} human players are present`,
+          });
+          return;
+        }
+
+        // CRITICAL: deregister from LobbyDirectoryDO BEFORE converting to private session.
+        if (state.visibility === "public") {
+          await this.removeFromLobbyDirectory(state.roomCode);
+          state.visibility = "private";
+          for (const p of state.players) {
+            p.isHost = p.playerId === player.playerId;
+          }
+        }
+
+        const timers = getRoomTimers(this.env);
+        state.pacerBotEnabled = true;
+        state.pacerBotSpeed = msg.targetWpm;
+        this.upsertPacerBot(state, msg.targetWpm, now);
+        this.beginCountdownRound(state, timers.countdownMs, now);
+        await this.persistAndBroadcastCountdown(state, timers.countdownMs);
         return;
       }
 
@@ -1059,9 +1575,9 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           durationMs: player.durationMs,
         });
 
-        const finishedRace = this.maybeFinishRace(state, now);
-        await this.persistAndSchedule();
+        const finishedRace = await this.maybeFinishRace(state, now);
         if (!finishedRace) {
+          await this.persistAndSchedule();
           this.broadcastSnapshots(state);
         }
         return;
@@ -1090,6 +1606,12 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           .filter((p) => p.role !== "bot" && connectedIds.has(p.playerId))
           .map((p) => resetPlayerRoundStats(p, "racer"));
 
+        if (state.pacerBotEnabled && state.players.length < MAX_PLAYERS) {
+          this.upsertPacerBot(state, state.pacerBotSpeed, now);
+        } else {
+          state.pacerBotEnabled = false;
+        }
+
         this.transferPrivateHost(state);
 
         state.status = "waiting";
@@ -1099,9 +1621,11 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         state.promptLength = 0;
         state.isRanked = computeIsRanked(state);
         state.countdownEndsAt = null;
+        state.autoStartEndsAt = null;
         state.raceStartedAt = null;
         state.raceDeadlineAt = null;
         state.podiumEndsAt = null;
+        state.pacerNextTickAt = null;
         state.reconnectDeadlines = {};
         state.idleCleanupAt =
           connectedIds.size === 0
@@ -1139,7 +1663,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
   override async alarm(): Promise<void> {
     return this.enqueue(async () => {
       const state = await this.loadState();
-      if (!state || state.status === "closed") {
+      if (!state || (state.status === "closed" && !state.pendingSettlement)) {
         return;
       }
 
@@ -1153,40 +1677,84 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       // advance effectiveNow only to the earliest pending deadline so later deadlines wait their turn.
       const effectiveNow = Math.max(wallNow, nextDeadline);
       const enteredAsRacing = state.status === "racing";
+      const enteredAsCountdown = state.status === "countdown";
+      const enteredWithDuePodium =
+        state.status === "finished" &&
+        state.podiumEndsAt !== null &&
+        effectiveNow >= state.podiumEndsAt;
       const enteredWithDueIdleCleanup =
-        state.idleCleanupAt !== null && effectiveNow >= state.idleCleanupAt;
+        state.status !== "closed" &&
+        state.idleCleanupAt !== null &&
+        effectiveNow >= state.idleCleanupAt;
+      const enteredWithDueSettlement =
+        state.pendingSettlement !== null &&
+        effectiveNow >= state.pendingSettlement.nextRetryAt;
       const timers = getRoomTimers(this.env);
       let shouldBroadcastSnapshots = false;
 
-      // 1. Process reconnect grace expirations
-      for (const [playerId, deadline] of Object.entries(state.reconnectDeadlines)) {
-        if (effectiveNow < deadline) {
-          continue;
+      // 0. Process pending settlement retry
+      if (enteredWithDueSettlement && state.pendingSettlement) {
+        const pending = state.pendingSettlement;
+        await this.sendSettlementAttempt(
+          state,
+          pending.payloadJson,
+          pending.attempts,
+          effectiveNow,
+        );
+        if (state.status === "closed") {
+          if (state.pendingSettlement === null) {
+            this.roomState = null;
+            await this.ctx.storage.deleteAlarm();
+            await this.ctx.storage.deleteAll();
+          } else {
+            await this.persistAndSchedule();
+          }
+          return;
         }
-        delete state.reconnectDeadlines[playerId];
-        const player = state.players.find((p) => p.playerId === playerId);
-        if (!player || player.status !== "reconnecting") {
-          continue;
-        }
-        this.markPlayerDnf(state, player, state.status === "racing");
-        shouldBroadcastSnapshots = true;
       }
 
-      const finishedFromDnf = this.maybeFinishRace(state, wallNow);
-      if (finishedFromDnf) {
-        shouldBroadcastSnapshots = false;
+      // 1. Process reconnect grace expirations
+      if (state.status === "countdown" || state.status === "racing") {
+        for (const [playerId, deadline] of Object.entries(
+          state.reconnectDeadlines,
+        )) {
+          if (effectiveNow < deadline) {
+            continue;
+          }
+          delete state.reconnectDeadlines[playerId];
+          const player = state.players.find((p) => p.playerId === playerId);
+          if (!player || player.status !== "reconnecting") {
+            continue;
+          }
+          this.markPlayerDnf(state, player, state.status === "racing");
+          shouldBroadcastSnapshots = true;
+        }
+
+        const finishedFromDnf = await this.maybeFinishRace(state, effectiveNow);
+        if (finishedFromDnf) {
+          shouldBroadcastSnapshots = false;
+        }
       }
 
       // 2. Process countdown -> racing transition
       if (
+        enteredAsCountdown &&
         state.status === "countdown" &&
         state.countdownEndsAt !== null &&
         effectiveNow >= state.countdownEndsAt
       ) {
         state.countdownEndsAt = null;
+        state.autoStartEndsAt = null;
         state.status = "racing";
         state.raceStartedAt = wallNow;
         state.raceDeadlineAt = wallNow + timers.maxRaceMs;
+        state.pacerNextTickAt = state.pacerBotEnabled
+          ? wallNow + timers.pacerTickMs
+          : null;
+
+        if (state.visibility === "public") {
+          await this.syncLobbyDirectory(state, wallNow);
+        }
 
         this.broadcastMessage({
           type: "race_started",
@@ -1198,7 +1766,84 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         shouldBroadcastSnapshots = true;
       }
 
-      // 3. Process max race timeout (only if race was already active before this alarm tick)
+      // 3. Process Pacer Bot tick (only if race was already active before this alarm tick)
+      if (
+        enteredAsRacing &&
+        state.status === "racing" &&
+        state.pacerBotEnabled &&
+        state.pacerNextTickAt !== null &&
+        effectiveNow >= state.pacerNextTickAt &&
+        state.raceStartedAt !== null &&
+        state.promptSeed !== null
+      ) {
+        const bot = state.players.find(
+          (p) => p.playerId === PACER_BOT_PLAYER_ID && p.role === "bot",
+        );
+        if (!bot || bot.status !== "connected") {
+          state.pacerNextTickAt = null;
+        } else {
+          const prompt = generatePrompt(state.difficulty, state.promptSeed);
+          const elapsedMs = Math.max(0, effectiveNow - state.raceStartedAt);
+          const progress = computePacerBotProgress({
+            seed: state.promptSeed,
+            targetWpm: state.pacerBotSpeed,
+            words: prompt.words,
+            elapsedMs,
+          });
+
+          bot.completedWords = progress.completedWords;
+          bot.charIndex = progress.charIndex;
+          bot.wpmTenths = progress.currentWpmTenths;
+          bot.grossWpmTenths = progress.currentWpmTenths;
+          bot.accuracyBps = 10_000;
+
+          this.broadcastMessage({
+            type: "player_progress",
+            playerId: bot.playerId,
+            completedWords: bot.completedWords,
+            charIndex: bot.charIndex,
+            wpmTenths: bot.wpmTenths,
+            accuracyBps: bot.accuracyBps,
+          });
+
+          if (progress.finished) {
+            const durationMs = Math.max(
+              MIN_RACE_DURATION_MS,
+              effectiveNow - state.raceStartedAt,
+            );
+            const placement =
+              state.players.filter((p) => p.placement !== null).length + 1;
+            bot.status = "finished";
+            bot.placement = placement;
+            bot.durationMs = durationMs;
+            bot.finishedAt = effectiveNow;
+            state.pacerNextTickAt = null;
+
+            this.broadcastMessage({
+              type: "player_finished",
+              playerId: bot.playerId,
+              placement: bot.placement,
+              status: "finished",
+              wpmTenths: bot.wpmTenths,
+              grossWpmTenths: bot.grossWpmTenths ?? bot.wpmTenths,
+              accuracyBps: bot.accuracyBps,
+              durationMs: bot.durationMs,
+            });
+
+            const finishedFromBot = await this.maybeFinishRace(
+              state,
+              effectiveNow,
+            );
+            if (finishedFromBot) {
+              shouldBroadcastSnapshots = false;
+            }
+          } else {
+            state.pacerNextTickAt = effectiveNow + timers.pacerTickMs;
+          }
+        }
+      }
+
+      // 4. Process max race timeout (only if race was already active before this alarm tick)
       if (
         enteredAsRacing &&
         state.status === "racing" &&
@@ -1206,6 +1851,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         effectiveNow >= state.raceDeadlineAt
       ) {
         state.raceDeadlineAt = null;
+        state.pacerNextTickAt = null;
         for (const p of state.players) {
           if (
             (p.role === "racer" || p.role === "bot") &&
@@ -1214,31 +1860,51 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
             this.markPlayerDnf(state, p, true);
           }
         }
-        this.transitionToFinished(state, wallNow);
+        await this.transitionToFinished(state, effectiveNow);
         shouldBroadcastSnapshots = false;
       }
 
-      // 4. Process idle room cleanup (only if already scheduled & due before this alarm tick)
+      // 5. Process public post-match podium expiry (only if due on entry)
+      if (
+        enteredWithDuePodium &&
+        state.status === "finished" &&
+        state.podiumEndsAt !== null &&
+        effectiveNow >= state.podiumEndsAt
+      ) {
+        state.podiumEndsAt = null;
+        const connectedIds = this.getConnectedHumanIds();
+        const remainingHumans = state.players.filter(
+          (p) => p.role !== "bot" && connectedIds.has(p.playerId),
+        );
+
+        if (remainingHumans.length >= 2) {
+          state.players = remainingHumans.map((p) =>
+            resetPlayerRoundStats(p, "racer"),
+          );
+          this.cancelPublicAutoStartToWaiting(state);
+          this.broadcastSnapshots(state);
+
+          const durationMs =
+            state.players.length >= MAX_PLAYERS
+              ? timers.autoStartFullMs
+              : timers.autoStartMs;
+          this.beginCountdownRound(state, durationMs, effectiveNow);
+          await this.syncLobbyDirectory(state, effectiveNow);
+          await this.persistAndBroadcastCountdown(state, durationMs);
+          return;
+        }
+
+        await this.closeRoomOrDeferCleanup(state, PUBLIC_PODIUM_CLOSED_REASON);
+        return;
+      }
+
+      // 6. Process idle room cleanup (only if already scheduled & due before this alarm tick)
       if (
         enteredWithDueIdleCleanup &&
         state.idleCleanupAt !== null &&
         effectiveNow >= state.idleCleanupAt
       ) {
-        for (const ws of this.ctx.getWebSockets()) {
-          const att = readAttachment(ws);
-          if (!att.superseded) {
-            att.superseded = true;
-            ws.serializeAttachment(att);
-            sendJson(ws, {
-              type: "room_closed",
-              reason: "Room closed due to inactivity",
-            });
-            closeSocket(ws, WS_CLOSE_CODES.ROOM_CLOSED, "Room idle timeout");
-          }
-        }
-        this.roomState = null;
-        await this.ctx.storage.deleteAlarm();
-        await this.ctx.storage.deleteAll();
+        await this.closeRoomOrDeferCleanup(state, "Room closed due to inactivity");
         return;
       }
 

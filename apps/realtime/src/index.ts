@@ -1,4 +1,3 @@
-import { DurableObject } from "cloudflare:workers";
 import {
   CreateRoomRequestSchema,
   CreateRoomResponseSchema,
@@ -7,19 +6,10 @@ import {
   normalizeRoomCode,
 } from "@typing-game/shared";
 import type { RealtimeEnv } from "./env";
+import { LobbyDirectoryDO, getLobbyDirectoryStub } from "./lobby-directory-do";
 import { RoomDO } from "./room-do";
 
-export { RoomDO };
-
-/**
- * Minimal LobbyDirectoryDO stub for Task 5 Wrangler bindings/migrations.
- * Full public matchmaking directory logic is implemented in Task 6.
- */
-export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
-  override async fetch(): Promise<Response> {
-    return Response.json({ error: "NOT_IMPLEMENTED" }, { status: 501 });
-  }
-}
+export { LobbyDirectoryDO, RoomDO };
 
 const MAX_ROOM_CODE_ATTEMPTS = 5;
 
@@ -114,6 +104,7 @@ async function createPrivateRoom(
         createdAt: now,
       }),
     });
+    await initRes.body?.cancel().catch(() => undefined);
 
     if (initRes.status === 409) {
       continue;
@@ -136,7 +127,10 @@ async function createPrivateRoom(
   }
 
   return Response.json(
-    { code: "ROOM_ALLOCATION_FAILED", message: "Unable to allocate unique room code" },
+    {
+      code: "ROOM_ALLOCATION_FAILED",
+      message: "Unable to allocate unique room code",
+    },
     { status: 503 },
   );
 }
@@ -157,6 +151,29 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/rooms") {
       const response = await createPrivateRoom(request, env);
+      return withCors(response, corsHeaders);
+    }
+
+    if (request.method === "POST" && url.pathname === "/public/quick-match") {
+      const lobbyStub = getLobbyDirectoryStub(env);
+      const bodyText = await request.text();
+      const response = await lobbyStub.fetch(
+        "https://lobby.internal/internal/quick-match",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: bodyText,
+        },
+      );
+      return withCors(response, corsHeaders);
+    }
+
+    if (request.method === "GET" && url.pathname === "/public/rooms") {
+      const lobbyStub = getLobbyDirectoryStub(env);
+      const response = await lobbyStub.fetch(
+        "https://lobby.internal/internal/rooms",
+        { method: "GET" },
+      );
       return withCors(response, corsHeaders);
     }
 
@@ -202,7 +219,10 @@ export default {
     }
 
     return withCors(
-      Response.json({ code: "NOT_FOUND", message: "Route not found" }, { status: 404 }),
+      Response.json(
+        { code: "NOT_FOUND", message: "Route not found" },
+        { status: 404 },
+      ),
       corsHeaders,
     );
   },
