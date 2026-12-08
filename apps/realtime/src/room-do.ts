@@ -743,6 +743,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       att.authenticated = true;
       att.playerId = playerId;
       ws.serializeAttachment(att);
+      this.transferPrivateHost(state);
       await this.persistAndSchedule();
       this.broadcastSnapshots(state);
       return;

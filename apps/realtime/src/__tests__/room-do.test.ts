@@ -737,4 +737,46 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     expect(disallowedRes.headers.get("Access-Control-Allow-Origin")).toBeNull();
     expect(disallowedRes.headers.get("Vary")).toBe("Origin");
   });
+
+  it("restores host authority when the sole player disconnects and reconnects during finished, allowing rematch", async () => {
+    const code = await createPrivateRoom("easy");
+    const host = await joinAsGuest(code, "solo-host", "SoloHost");
+    const stub = getRoomStub(code);
+
+    host.client.send({ type: "start_match" });
+    await host.client.waitForMessage("countdown");
+    await runDurableObjectAlarm(stub);
+    const started = await host.client.waitForMessage("race_started");
+
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+    host.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+    await host.client.waitForMessage("race_finished");
+
+    // Host refreshes/disconnects while alone on the podium (finished)
+    await host.client.closeAndWait();
+
+    // Host reconnects with the same guestId -> must regain isHost = true and be able to rematch
+    const rejoined = await joinAsGuest(code, "solo-host", "SoloHost");
+    expect(rejoined.snapshot.status).toBe("finished");
+    const selfPlayer = rejoined.snapshot.players.find(
+      (p) => p.playerId === "guest:solo-host",
+    );
+    expect(selfPlayer?.isHost).toBe(true);
+
+    rejoined.client.send({ type: "rematch" });
+    const rematchSnap = await rejoined.client.waitForMessage(
+      "room_snapshot",
+      (m) => m.room.status === "waiting",
+    );
+    expect(
+      rematchSnap.room.players.find((p) => p.playerId === "guest:solo-host")
+        ?.isHost,
+    ).toBe(true);
+  });
 });
