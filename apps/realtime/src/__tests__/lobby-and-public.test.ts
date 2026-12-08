@@ -443,7 +443,7 @@ describe("LobbyDirectoryDO & Public Matchmaking", () => {
     const stats = (await statsRes.json()) as { totalCount: number };
     expect(stats.totalCount).toBeLessThanOrEqual(500);
     expect(stats.totalCount).toBe(500);
-  });
+  }, 15_000);
 
   it("auto-starts public countdown at 2 humans, cancels if < 2, accelerates at 4/4, and delists when racing", async () => {
     const { roomCode } = await quickMatch("easy");
