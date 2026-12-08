@@ -1,0 +1,336 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type {
+  CompletedSprint,
+  LayoutConfig,
+  RoomPlayerState,
+  RoomSnapshot,
+} from "@typing-game/shared";
+import { WpmSparkline } from "./WpmSparkline";
+
+export interface MultiplayerPodiumProps {
+  room: RoomSnapshot;
+  results: readonly RoomPlayerState[];
+  isRanked: boolean;
+  podiumEndsAt: number | null;
+  selfPlayer: RoomPlayerState | null;
+  completedSprint: CompletedSprint | null;
+  sparklinePosition: LayoutConfig["sparklinePosition"];
+  isGuestUser: boolean;
+  onRematch: () => void;
+  onFindNewMatch: () => void;
+  isFindingNewMatch?: boolean;
+  findMatchError?: string | null;
+}
+
+function formatPlacement(
+  placement: number | null,
+  status: RoomPlayerState["status"],
+): string {
+  if (status === "dnf" || placement === null) {
+    return "DNF";
+  }
+  switch (placement) {
+    case 1:
+      return "1st";
+    case 2:
+      return "2nd";
+    case 3:
+      return "3rd";
+    default:
+      return `${placement}th`;
+  }
+}
+
+function sortResults(results: readonly RoomPlayerState[]): RoomPlayerState[] {
+  return [...results].sort((a, b) => {
+    if (a.placement !== null && b.placement !== null) {
+      return a.placement - b.placement;
+    }
+    if (a.placement !== null) {
+      return -1;
+    }
+    if (b.placement !== null) {
+      return 1;
+    }
+    return b.wpmTenths - a.wpmTenths;
+  });
+}
+
+function computeRemainingSeconds(podiumEndsAt: number | null): number {
+  if (podiumEndsAt === null) {
+    return 0;
+  }
+  return Math.max(0, Math.ceil((podiumEndsAt - Date.now()) / 1000));
+}
+
+/**
+ * Post-race multiplayer podium displaying ranked placements, personal WPM sparkline,
+ * private rematch or public podium countdown + Find New Match, and guest leaderboard CTA.
+ */
+export function MultiplayerPodium({
+  room,
+  results,
+  isRanked,
+  podiumEndsAt,
+  selfPlayer,
+  completedSprint,
+  sparklinePosition,
+  isGuestUser,
+  onRematch,
+  onFindNewMatch,
+  isFindingNewMatch = false,
+  findMatchError = null,
+}: MultiplayerPodiumProps) {
+  const [podiumSeconds, setPodiumSeconds] = useState<number>(() =>
+    computeRemainingSeconds(podiumEndsAt),
+  );
+
+  useEffect(() => {
+    if (room.visibility !== "public" || podiumEndsAt === null) {
+      setPodiumSeconds(0);
+      return;
+    }
+
+    setPodiumSeconds(computeRemainingSeconds(podiumEndsAt));
+    const timer = setInterval(() => {
+      setPodiumSeconds(computeRemainingSeconds(podiumEndsAt));
+    }, 1000);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [room.visibility, podiumEndsAt]);
+
+  const sorted = sortResults(results);
+  const showSparkline =
+    completedSprint !== null && sparklinePosition !== "hidden";
+  const isSidebarSparkline = showSparkline && sparklinePosition === "sidebar";
+  const isHost = Boolean(selfPlayer?.isHost);
+
+  return (
+    <section
+      aria-label="Race podium"
+      data-testid="multiplayer-podium"
+      data-sparkline-position={sparklinePosition}
+      className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-[var(--text)]">
+            Race Complete
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--muted)]">
+            Room {room.roomCode} ·{" "}
+            <span className="capitalize">{room.difficulty}</span> · Strict Word
+            Lock
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+              isRanked
+                ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface-alt)] text-[var(--muted)]"
+            }`}
+          >
+            {isRanked ? "Ranked Match" : "Unranked Match"}
+          </span>
+
+          {room.visibility === "public" && podiumEndsAt !== null ? (
+            <span
+              data-testid="podium-countdown"
+              className="rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--text)]"
+            >
+              {podiumSeconds > 0
+                ? `Next match in ${podiumSeconds}s`
+                : "Next match starting soon…"}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div
+        className={
+          isSidebarSparkline
+            ? "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
+            : "flex flex-col gap-6"
+        }
+      >
+        <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-alt)]/60 text-[11px] uppercase tracking-wider text-[var(--muted)]">
+              <tr>
+                <th className="px-3.5 py-2.5 font-medium">Place</th>
+                <th className="px-3.5 py-2.5 font-medium">Racer</th>
+                <th className="px-3.5 py-2.5 font-medium">WPM</th>
+                <th className="px-3.5 py-2.5 font-medium">Accuracy</th>
+                <th className="px-3.5 py-2.5 font-medium">Time</th>
+                <th className="px-3.5 py-2.5 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {sorted.map((player) => {
+                const isSelf = player.playerId === room.selfPlayerId;
+                const placeLabel = formatPlacement(
+                  player.placement,
+                  player.status,
+                );
+                return (
+                  <tr
+                    key={player.playerId}
+                    className={
+                      isSelf ? "bg-[var(--accent)]/5" : "bg-transparent"
+                    }
+                  >
+                    <td className="px-3.5 py-3 font-semibold tabular-nums text-[var(--text)]">
+                      {placeLabel}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`font-medium ${
+                            isSelf
+                              ? "text-[var(--accent)]"
+                              : "text-[var(--text)]"
+                          }`}
+                        >
+                          {player.displayName}
+                        </span>
+                        {isSelf ? (
+                          <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                            You
+                          </span>
+                        ) : null}
+                        {player.role === "bot" ? (
+                          <span className="rounded border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                            Bot
+                          </span>
+                        ) : null}
+                        {player.isHost ? (
+                          <span className="rounded border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 text-[10px] text-[var(--text)]">
+                            Host
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-3 font-semibold tabular-nums text-[var(--accent)]">
+                      {(player.wpmTenths / 10).toFixed(1)}
+                    </td>
+                    <td className="px-3.5 py-3 tabular-nums text-[var(--text)]">
+                      {(player.accuracyBps / 100).toFixed(1)}%
+                    </td>
+                    <td className="px-3.5 py-3 tabular-nums text-[var(--muted)]">
+                      {player.durationMs !== null
+                        ? `${(player.durationMs / 1000).toFixed(1)}s`
+                        : "—"}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span
+                        className={
+                          player.status === "dnf"
+                            ? "font-medium text-[var(--error)]"
+                            : "text-[var(--muted)]"
+                        }
+                      >
+                        {player.status === "dnf" ? "DNF" : "Finished"}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {showSparkline ? (
+          <div className="flex flex-col justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/35 p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-[var(--text)]">
+                Your WPM Over Time
+              </span>
+              <span className="text-[11px] text-[var(--muted)]">
+                1s intervals
+              </span>
+            </div>
+            <WpmSparkline buckets={completedSprint.buckets} />
+          </div>
+        ) : null}
+      </div>
+
+      {isGuestUser ? (
+        <div
+          role="note"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent)]/5 px-4 py-2.5 text-xs text-[var(--muted)]"
+        >
+          <span>
+            Sign in to save your Personal Best to the Global Leaderboard
+          </span>
+          <Link
+            href="/profile"
+            className="inline-flex shrink-0 items-center rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Sign in
+          </Link>
+        </div>
+      ) : null}
+
+      {findMatchError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--error)]/40 bg-[var(--error)]/10 px-3 py-2 text-xs text-[var(--error)]"
+        >
+          {findMatchError}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+        {room.visibility === "private" ? (
+          <>
+            <div className="flex items-center gap-3">
+              {isHost ? (
+                <button
+                  type="button"
+                  onClick={onRematch}
+                  className="inline-flex items-center rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  Rematch
+                </button>
+              ) : (
+                <span className="text-xs text-[var(--muted)]">
+                  Waiting for the host to start a rematch…
+                </span>
+              )}
+            </div>
+            <Link
+              href="/multiplayer"
+              className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Back to Lobby
+            </Link>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={isFindingNewMatch}
+              onClick={onFindNewMatch}
+              className="inline-flex items-center rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              {isFindingNewMatch ? "Finding Match…" : "Find New Match"}
+            </button>
+            <Link
+              href="/multiplayer"
+              className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Leave
+            </Link>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
