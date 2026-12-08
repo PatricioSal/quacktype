@@ -4,6 +4,7 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - "@cloudflare/workerd-darwin-64@1.20261207.1"
   - "@cloudflare/workerd-darwin-arm64@1.20261207.1"

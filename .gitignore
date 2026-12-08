@@ -14,6 +14,9 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+.dev.vars
 
 # Tests & coverage
 coverage/
@@ -23,6 +26,7 @@ test-results/
 # Tooling & SDD scratch
 .superpowers/
 .worktrees/
+graphify-out/
 .DS_Store
 Thumbs.db
 .neon
