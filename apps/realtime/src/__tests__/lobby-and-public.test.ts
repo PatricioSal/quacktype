@@ -1253,6 +1253,116 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     await waitForSettlements(stub);
   });
 
+  it("advances in-flight settlement nextRetryAt into the future on alarm without firing duplicate fetch", async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchPendingPromise = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => fetchPendingPromise);
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const user = await joinAsUser(code, "usr_hang_alarm", "HangAlarmUser");
+
+    user.client.send({ type: "start_match" });
+    await user.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await user.client.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    const beforeFinish = Date.now();
+    user.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+
+    await user.client.waitForMessage("race_finished");
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+    // Verify initial recovery deadline has a buffer past settlementTimeoutMs (10_000 + 2_000)
+    // and then advance alarm directly to entry.nextRetryAt while fetch is still in flight.
+    let targetAt = 0;
+    await runInDurableObject(stub, async (instance) => {
+      const doAny = instance as unknown as {
+        roomState: {
+          pendingSettlements: Array<{ matchId: string; nextRetryAt: number }>;
+          idleCleanupAt: number | null;
+        } | null;
+        persistAndSchedule: () => Promise<void>;
+      };
+      const entry = doAny.roomState?.pendingSettlements[0];
+      expect(entry).toBeDefined();
+      expect(entry!.nextRetryAt).toBeGreaterThanOrEqual(beforeFinish + 12_000);
+      targetAt = Date.now() + 500;
+      entry!.nextRetryAt = targetAt;
+      await doAny.persistAndSchedule();
+    });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    // Still only 1 in-flight fetch (no duplicate concurrent fetch) and nextRetryAt bumped strictly future
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await runInDurableObject(stub, async (instance, state) => {
+      const doAny = instance as unknown as {
+        roomState: {
+          pendingSettlements: Array<{ matchId: string; nextRetryAt: number }>;
+        } | null;
+      };
+      const entry = doAny.roomState?.pendingSettlements[0];
+      expect(entry).toBeDefined();
+      expect(entry!.nextRetryAt).toBeGreaterThanOrEqual(targetAt + 12_000);
+      const scheduledAlarm = await state.storage.getAlarm();
+      expect(scheduledAlarm).not.toBeNull();
+      expect(scheduledAlarm!).toBeGreaterThan(targetAt);
+    });
+
+    // Also verify closed-room alarm branch advances due nextRetryAt for in-flight settlement
+    let closedTargetAt = 0;
+    await runInDurableObject(stub, async (instance) => {
+      const doAny = instance as unknown as {
+        roomState: {
+          status: string;
+          pendingSettlements: Array<{ matchId: string; nextRetryAt: number }>;
+        } | null;
+        persistAndSchedule: () => Promise<void>;
+      };
+      doAny.roomState!.status = "closed";
+      closedTargetAt = Date.now() + 500;
+      doAny.roomState!.pendingSettlements[0]!.nextRetryAt = closedTargetAt;
+      await doAny.persistAndSchedule();
+    });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    await runInDurableObject(stub, async (instance, state) => {
+      const doAny = instance as unknown as {
+        roomState: {
+          pendingSettlements: Array<{ matchId: string; nextRetryAt: number }>;
+        } | null;
+      };
+      const entry = doAny.roomState?.pendingSettlements[0];
+      expect(entry).toBeDefined();
+      expect(entry!.nextRetryAt).toBeGreaterThanOrEqual(closedTargetAt + 12_000);
+      const scheduledAlarm = await state.storage.getAlarm();
+      expect(scheduledAlarm).toBe(entry!.nextRetryAt);
+      expect(scheduledAlarm!).toBeGreaterThan(closedTargetAt);
+    });
+
+    resolveFetch(
+      new Response(
+        JSON.stringify({ matchId: started.matchId, settledCount: 1, results: [] }),
+        { status: 200 },
+      ),
+    );
+    await waitForSettlements(stub);
+  });
+
   it("refuses settlement over non-local http WEB_APP_URL, logs config error, and drops entry", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")

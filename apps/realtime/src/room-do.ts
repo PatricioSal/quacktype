@@ -42,6 +42,7 @@ const MIN_RACE_DURATION_MS = 500;
 const PACER_BOT_PLAYER_ID = "bot:pacer";
 const MAX_SETTLEMENT_RETRIES = 3;
 const MAX_PENDING_SETTLEMENTS = 10;
+const IN_FLIGHT_SETTLEMENT_RECOVERY_BUFFER_MS = 2_000;
 const PROGRESS_PERSIST_INTERVAL_MS = 2_000;
 const MAX_PENDING_UNAUTHENTICATED_SOCKETS = 8;
 const MAX_WS_CLOSE_REASON_BYTES = 123;
@@ -1011,7 +1012,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       matchId: state.matchId,
       payloadJson: JSON.stringify(requestPayload),
       attempts: 0,
-      nextRetryAt: now + timers.settlementTimeoutMs,
+      nextRetryAt:
+        now +
+        timers.settlementTimeoutMs +
+        IN_FLIGHT_SETTLEMENT_RECOVERY_BUFFER_MS,
     };
     state.pendingSettlements.push(entry);
     return entry;
@@ -1769,21 +1773,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           return;
         }
 
-        if (
-      (state.status === "waiting" || state.status === "finished") &&
-      state.players.length >= MAX_PLAYERS
-    ) {
-      const connectedIds = this.getConnectedHumanIds();
-      const beforeCount = state.players.length;
-      state.players = state.players.filter(
-        (p) => p.role === "bot" || connectedIds.has(p.playerId),
-      );
-      if (state.players.length !== beforeCount) {
-        this.transferPrivateHost(state);
-      }
-    }
-
-    const humanCount = state.players.filter((p) => p.role !== "bot").length;
+        const humanCount = state.players.filter((p) => p.role !== "bot").length;
         if (state.visibility === "public" && humanCount > 1) {
           sendJson(ws, {
             type: "error",
@@ -2325,19 +2315,22 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         state.idleCleanupAt !== null &&
         effectiveNow >= state.idleCleanupAt;
 
-      const dueSettlements = state.pendingSettlements.filter(
-        (entry) =>
-          effectiveNow >= entry.nextRetryAt &&
-          !this.inFlightSettlements.has(entry.matchId),
-      );
       const toDispatch: Array<{ matchId: string; payloadJson: string }> = [];
-      for (const entry of dueSettlements) {
-        // Hold a crash-recovery deadline until the non-blocking attempt settles.
-        entry.nextRetryAt = effectiveNow + timers.settlementTimeoutMs;
-        toDispatch.push({
-          matchId: entry.matchId,
-          payloadJson: entry.payloadJson,
-        });
+      for (const entry of state.pendingSettlements) {
+        if (effectiveNow < entry.nextRetryAt) {
+          continue;
+        }
+        // Hold a crash-recovery deadline past the fetch timeout so alarm() never spins on an in-flight request.
+        entry.nextRetryAt =
+          effectiveNow +
+          timers.settlementTimeoutMs +
+          IN_FLIGHT_SETTLEMENT_RECOVERY_BUFFER_MS;
+        if (!this.inFlightSettlements.has(entry.matchId)) {
+          toDispatch.push({
+            matchId: entry.matchId,
+            payloadJson: entry.payloadJson,
+          });
+        }
       }
 
       const dispatchDue = (): void => {
