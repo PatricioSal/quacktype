@@ -21,7 +21,6 @@ function Harness() {
       <span data-testid="font">{prefs.visual.fontFamily}</span>
       <span data-testid="size">{prefs.visual.fontSize}</span>
       <span data-testid="guest-name">{prefs.guest.displayName}</span>
-      <span data-testid="layout-preset">{prefs.layout.presetId}</span>
       <span data-testid="active-width">{prefs.activeLayout.typingBoxWidth}</span>
       <span data-testid="active-preset">{prefs.activeLayout.presetId}</span>
 
@@ -304,7 +303,7 @@ describe("PreferencesProvider", () => {
       screen.getByRole("button", { name: "Select Arena" }).click();
     });
 
-    expect(screen.getByTestId("layout-preset")).toHaveTextContent("arena");
+    expect(screen.getByTestId("active-preset")).toHaveTextContent("arena");
     expect(screen.getByTestId("active-width")).toHaveTextContent(
       BUILT_IN_LAYOUT_PRESETS.arena.typingBoxWidth,
     );
@@ -331,7 +330,7 @@ describe("PreferencesProvider", () => {
 
     expect(screen.getByTestId("theme")).toHaveTextContent("paper");
     expect(document.documentElement.dataset.theme).toBe("paper");
-    expect(screen.getByTestId("layout-preset")).toHaveTextContent("arena");
+    expect(screen.getByTestId("active-preset")).toHaveTextContent("arena");
 
     act(() => {
       screen.getByRole("button", { name: "Rename Guest" }).click();
@@ -426,7 +425,7 @@ describe("PreferencesProvider", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("theme")).toHaveTextContent("terminal");
-      expect(screen.getByTestId("layout-preset")).toHaveTextContent("arena");
+      expect(screen.getByTestId("active-preset")).toHaveTextContent("arena");
       expect(screen.getByTestId("guest-name")).toHaveTextContent("ServerPro");
     });
 

@@ -4,62 +4,22 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import {
   ProfileResponseSchema,
-  type Difficulty,
-  type MatchMode,
   type PersonalBestDto,
   type ProfileResponse,
   type RecentMatchDto,
 } from "@typing-game/shared";
 import { signOut, useAuthSession } from "@/lib/auth-client";
+import {
+  DIFFICULTY_OPTIONS,
+  formatAccuracy,
+  formatDate,
+  formatDurationSeconds,
+  formatWpm,
+  getDifficultyLabel,
+  getModeLabel,
+} from "@/lib/format";
 import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
-
-const DIFFICULTIES: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
-
-const MODES: readonly { id: MatchMode; label: string }[] = [
-  { id: "single", label: "Solo" },
-  { id: "multiplayer", label: "Multiplayer" },
-];
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
-function formatWpm(wpmTenths: number): string {
-  return (wpmTenths / 10).toFixed(1);
-}
-
-function formatAccuracy(accuracyBps: number): string {
-  return `${(accuracyBps / 100).toFixed(1)}%`;
-}
-
-function formatDurationSeconds(durationMs: number): string {
-  return `${(durationMs / 1000).toFixed(1)}s`;
-}
-
-function formatDate(isoString: string): string {
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) {
-    return "—";
-  }
-  return DATE_FORMATTER.format(parsed);
-}
-
-function getDifficultyLabel(difficulty: Difficulty): string {
-  return (
-    DIFFICULTIES.find((item) => item.id === difficulty)?.label ?? difficulty
-  );
-}
-
-function getModeLabel(mode: MatchMode): string {
-  return MODES.find((item) => item.id === mode)?.label ?? mode;
-}
 
 function MatchStatusBadge({ match }: { match: RecentMatchDto }) {
   if (match.flagged) {
@@ -461,7 +421,7 @@ export function ProfileView() {
           Personal Bests
         </h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {DIFFICULTIES.map((tier) => {
+          {DIFFICULTY_OPTIONS.map((tier) => {
             const soloPb = pbByKey.get(`${tier.id}:single`);
             const mpPb = pbByKey.get(`${tier.id}:multiplayer`);
 

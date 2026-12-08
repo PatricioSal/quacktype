@@ -6,10 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type DragEvent,
-  type KeyboardEvent,
 } from "react";
 import {
   SinglePlayerBeginResponseSchema,
@@ -25,13 +21,13 @@ import {
   type CompletedSprint,
   type Difficulty,
   type GeneratedPrompt,
-  type LayoutConfig,
   type SinglePlayerStartResponse,
   type TypingState,
 } from "@typing-game/shared";
 import { usePreferences } from "./PreferencesProvider";
 import { LiveHud } from "./LiveHud";
 import { MatchResults, type MatchSettlementStatus } from "./MatchResults";
+import { BOX_WIDTH_CLASS, TypingPrompt } from "./TypingPrompt";
 import { useAuthSession } from "../lib/auth-client";
 import { playKeyClick } from "../lib/sound";
 
@@ -49,14 +45,6 @@ const DIFFICULTIES: readonly { id: Difficulty; label: string; hint: string }[] =
   { id: "hard", label: "Hard", hint: "Passage" },
 ];
 
-const BOX_WIDTH_CLASS: Record<LayoutConfig["typingBoxWidth"], string> = {
-  narrow: "max-w-2xl",
-  standard: "max-w-4xl",
-  wide: "max-w-6xl",
-};
-
-const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
-
 // Refresh signed start tokens before they approach the server's 24h TTL.
 const STALE_START_TOKEN_MS = 23 * 60 * 60 * 1000;
 
@@ -71,17 +59,6 @@ function isStartTokenStale(
   nowMs: number,
 ): boolean {
   return session !== null && nowMs - session.issuedAt > STALE_START_TOKEN_MS;
-}
-
-// Single zero-width sentinel character kept in the hidden input so mobile/IME
-// virtual keyboards still emit an input/change event when Backspace is pressed.
-const INPUT_SENTINEL = "\u200B";
-
-function isHandledTypingKey(key: string): boolean {
-  if (key === "Backspace" || key === " ") {
-    return true;
-  }
-  return key.length === 1 && !CONTROL_CHAR_RE.test(key);
 }
 
 function generateRandomSeed(previousSeed: number): number {
@@ -141,9 +118,7 @@ export function TypingArena({
   >(undefined);
   const [signedSessionStatus, setSignedSessionStatus] =
     useState<SignedSessionStatus>(() => (user ? "loading" : "guest"));
-  const [isFocused, setIsFocused] = useState<boolean>(true);
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const summaryRef = useRef<HTMLElement | null>(null);
   const typingStateRef = useRef<TypingState>(typingState);
   const difficultyRef = useRef<Difficulty>(difficulty);
@@ -344,28 +319,6 @@ export function TypingArena({
     };
   }, []);
 
-  const syncInputCaretToSentinelEnd = useCallback(() => {
-    const input = inputRef.current;
-    if (!input || document.activeElement !== input) {
-      return;
-    }
-    try {
-      input.setSelectionRange(INPUT_SENTINEL.length, INPUT_SENTINEL.length);
-    } catch {
-      // Ignore selection range errors on unsupported inputs/environments.
-    }
-  }, []);
-
-  const focusTypingInput = useCallback(() => {
-    inputRef.current?.focus({ preventScroll: true });
-    syncInputCaretToSentinelEnd();
-  }, [syncInputCaretToSentinelEnd]);
-
-  // Focus typing input on mount and whenever a fresh prompt is committed (including restart from finished).
-  useEffect(() => {
-    focusTypingInput();
-  }, [prompt, focusTypingInput]);
-
   // Move focus to the finished summary so Tab + Enter lands directly on Next Sprint instead of falling back to body.
   useEffect(() => {
     if (typingState.status === "finished") {
@@ -479,43 +432,15 @@ export function TypingArena({
     setTypingState(next);
   }, []);
 
-  const handlePaste = useCallback(
-    (event: ClipboardEvent<HTMLInputElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!ensureSignedSessionReady(Date.now())) {
-        return;
-      }
-      recordBlockedPasteAttempt();
-    },
-    [ensureSignedSessionReady, recordBlockedPasteAttempt],
-  );
-
-  const handleDrop = useCallback(
-    (event: DragEvent<HTMLInputElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!ensureSignedSessionReady(Date.now())) {
-        return;
-      }
-      recordBlockedPasteAttempt();
-    },
-    [ensureSignedSessionReady, recordBlockedPasteAttempt],
-  );
-
-  const handleContainerDrop = useCallback(
-    (event: DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      if (event.target === inputRef.current) {
-        return;
-      }
-      if (!ensureSignedSessionReady(Date.now())) {
-        return;
-      }
-      recordBlockedPasteAttempt();
-    },
-    [ensureSignedSessionReady, recordBlockedPasteAttempt],
-  );
+  const handlePromptFocus = useCallback(() => {
+    if (
+      typingStateRef.current.status === "idle" &&
+      userRef.current !== null &&
+      isStartTokenStale(signedSessionRef.current, Date.now())
+    ) {
+      requestSignedSession(difficultyRef.current);
+    }
+  }, [requestSignedSession]);
 
   const commitKeystroke = useCallback(
     (key: string, now: number) => {
@@ -706,93 +631,6 @@ export function TypingArena({
     [clearActiveInterval, onComplete, visual.soundEnabled],
   );
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === "Tab") {
-        // Allow native Tab traversal directly to the Restart button right after this input.
-        return;
-      }
-
-      if (event.ctrlKey || event.metaKey || event.altKey) {
-        // Never treat modifier shortcuts as typed errors; let browser paste fire onPaste.
-        return;
-      }
-
-      if (!isHandledTypingKey(event.key)) {
-        // Unidentified/Process keys from mobile/IME virtual keyboards fall through to onChange.
-        return;
-      }
-
-      if (typingStateRef.current.status === "finished") {
-        return;
-      }
-
-      const now = Date.now();
-      if (!ensureSignedSessionReady(now)) {
-        event.preventDefault();
-        return;
-      }
-
-      event.preventDefault();
-      commitKeystroke(event.key, now);
-    },
-    [commitKeystroke, ensureSignedSessionReady],
-  );
-
-  const handleInputChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      if (typingStateRef.current.status === "finished") {
-        return;
-      }
-
-      const now = Date.now();
-      if (!ensureSignedSessionReady(now)) {
-        event.target.value = INPUT_SENTINEL;
-        queueMicrotask(syncInputCaretToSentinelEnd);
-        return;
-      }
-
-      const nativeEvent = event.nativeEvent as Event & { inputType?: string };
-      const inputType = nativeEvent.inputType ?? "";
-
-      if (inputType === "insertFromPaste" || inputType === "insertFromDrop") {
-        recordBlockedPasteAttempt();
-        queueMicrotask(syncInputCaretToSentinelEnd);
-        return;
-      }
-
-      const rawValue = event.target.value;
-      if (rawValue === INPUT_SENTINEL) {
-        return;
-      }
-
-      if (
-        rawValue.length < INPUT_SENTINEL.length ||
-        inputType === "deleteContentBackward" ||
-        inputType === "deleteWordBackward"
-      ) {
-        commitKeystroke("Backspace", now);
-        queueMicrotask(syncInputCaretToSentinelEnd);
-        return;
-      }
-
-      const inserted = rawValue.replaceAll(INPUT_SENTINEL, "");
-      for (const char of Array.from(inserted)) {
-        if (isHandledTypingKey(char)) {
-          commitKeystroke(char, now);
-        }
-      }
-
-      queueMicrotask(syncInputCaretToSentinelEnd);
-    },
-    [
-      commitKeystroke,
-      ensureSignedSessionReady,
-      recordBlockedPasteAttempt,
-      syncInputCaretToSentinelEnd,
-    ],
-  );
-
   const liveStats = useMemo(() => {
     if (typingState.status === "finished" && completedSprint) {
       return {
@@ -871,9 +709,26 @@ export function TypingArena({
   const wordCountLabel = `${typingState.words.length} words`;
   const showDifficultyHint = activeDifficultyMeta.hint !== wordCountLabel;
 
-  const caretTransitionClass = visual.smoothCaret
-    ? "transition-all duration-100 ease-out"
-    : "";
+  const sessionStatusBanner =
+    user !== null && signedSessionStatus === "loading" ? (
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="sprint-session-status"
+        className="mb-4 flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/80 px-3 py-1.5 text-xs font-medium text-[var(--muted)]"
+      >
+        Preparing ranked sprint…
+      </div>
+    ) : user !== null && signedSessionStatus === "unranked_fallback" ? (
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="sprint-session-status"
+        className="mb-4 flex items-center justify-center rounded-lg border border-[var(--error)]/30 bg-[var(--error)]/5 px-3 py-1.5 text-xs font-medium text-[var(--error)]"
+      >
+        Ranked session unavailable — this sprint is unranked (local only).
+      </div>
+    ) : null;
 
   return (
     <div
@@ -948,216 +803,19 @@ export function TypingArena({
               onChangeDifficulty={handleDifficultyChange}
             />
           ) : (
-            <div
-              onClick={focusTypingInput}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleContainerDrop}
-              className={`relative cursor-text select-none rounded-xl border bg-[var(--surface)] p-6 transition-colors sm:p-8 ${
-                isFocused
-                  ? "border-[var(--accent)]/40"
-                  : "border-[var(--border)]"
-              }`}
-            >
-              <input
-                ref={inputRef}
-                type="text"
-                value={INPUT_SENTINEL}
-                onChange={handleInputChange}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                onDrop={handleDrop}
-                onFocus={() => {
-                  setIsFocused(true);
-                  syncInputCaretToSentinelEnd();
-                  if (
-                    typingStateRef.current.status === "idle" &&
-                    userRef.current !== null &&
-                    isStartTokenStale(signedSessionRef.current, Date.now())
-                  ) {
-                    requestSignedSession(difficultyRef.current);
-                  }
-                }}
-                onBlur={() => setIsFocused(false)}
-                aria-label="Typing sprint input"
-                aria-busy={
-                  user !== null && signedSessionStatus === "loading"
-                    ? "true"
-                    : undefined
-                }
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                className="sr-only"
-              />
-
-              {user !== null && signedSessionStatus === "loading" ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  data-testid="sprint-session-status"
-                  className="mb-4 flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/80 px-3 py-1.5 text-xs font-medium text-[var(--muted)]"
-                >
-                  Preparing ranked sprint…
-                </div>
-              ) : user !== null &&
-                signedSessionStatus === "unranked_fallback" ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  data-testid="sprint-session-status"
-                  className="mb-4 flex items-center justify-center rounded-lg border border-[var(--error)]/30 bg-[var(--error)]/5 px-3 py-1.5 text-xs font-medium text-[var(--error)]"
-                >
-                  Ranked session unavailable — this sprint is unranked (local
-                  only).
-                </div>
-              ) : null}
-
-              <div
-                aria-label="Typing prompt"
-                className="flex flex-wrap gap-x-[0.55em] gap-y-[0.35em] tracking-[0.01em]"
-                style={{
-                  fontFamily: "var(--font-typing)",
-                  fontSize: "var(--typing-font-size)",
-                  lineHeight: "var(--typing-line-height)",
-                }}
-              >
-                {typingState.words.map((targetWord, wordIndex) => {
-                  const isCompleted = wordIndex < typingState.currentWordIndex;
-                  const isActive = wordIndex === typingState.currentWordIndex;
-                  const wordState = isCompleted
-                    ? "completed"
-                    : isActive
-                      ? "active"
-                      : "pending";
-
-                  const typed = isCompleted
-                    ? (typingState.completedInputs[wordIndex] ?? "")
-                    : isActive
-                      ? typingState.currentInput
-                      : "";
-
-                  const extraChars =
-                    typed.length > targetWord.length
-                      ? typed.slice(targetWord.length)
-                      : "";
-
-                  const hasCompletedError = isCompleted && typed !== targetWord;
-                  const caretAtWordEnd =
-                    isActive && typed.length >= targetWord.length;
-
-                  return (
-                    <span
-                      key={`${prompt.seed}-${wordIndex}`}
-                      data-word-index={wordIndex}
-                      data-word-state={wordState}
-                      data-word-error={hasCompletedError ? "true" : undefined}
-                      className={`inline-flex items-baseline ${
-                        hasCompletedError
-                          ? "border-b border-[var(--error)]/60"
-                          : ""
-                      }`}
-                    >
-                      {Array.from(targetWord).map((expectedChar, charIndex) => {
-                        let charState: "pending" | "correct" | "error" =
-                          "pending";
-                        if (charIndex < typed.length) {
-                          charState =
-                            typed[charIndex] === expectedChar
-                              ? "correct"
-                              : "error";
-                        } else if (isCompleted) {
-                          charState = "error";
-                        }
-
-                        const isCaretTarget =
-                          isActive && charIndex === typed.length;
-
-                        const stateColorClass =
-                          charState === "correct"
-                            ? "text-[var(--text)]"
-                            : charState === "error"
-                              ? "text-[var(--error)]"
-                              : "text-[var(--muted)]";
-
-                        const blockCaretClass =
-                          isCaretTarget && visual.caretStyle === "block"
-                            ? `rounded-[2px] bg-[var(--caret)] !text-[var(--bg)] ${caretTransitionClass}`
-                            : "";
-
-                        const underlineCaretClass =
-                          isCaretTarget && visual.caretStyle === "underline"
-                            ? `border-b-2 border-[var(--caret)] ${caretTransitionClass}`
-                            : "";
-
-                        return (
-                          <span
-                            key={charIndex}
-                            data-char-index={charIndex}
-                            data-char-state={charState}
-                            data-caret-active={
-                              isCaretTarget ? "true" : undefined
-                            }
-                            className={`relative inline-block ${stateColorClass} ${blockCaretClass} ${underlineCaretClass}`}
-                          >
-                            {isCaretTarget && visual.caretStyle === "bar" ? (
-                              <span
-                                aria-hidden="true"
-                                className={`pointer-events-none absolute -left-[1px] top-[0.15em] bottom-[0.15em] w-[2px] rounded-full bg-[var(--caret)] ${caretTransitionClass} ${
-                                  typingState.status === "idle"
-                                    ? "animate-pulse"
-                                    : ""
-                                }`}
-                              />
-                            ) : null}
-                            {expectedChar}
-                          </span>
-                        );
-                      })}
-
-                      {extraChars.length > 0
-                        ? Array.from(extraChars).map((extraChar, extraIdx) => (
-                            <span
-                              key={`extra-${extraIdx}`}
-                              data-char-index={targetWord.length + extraIdx}
-                              data-char-state="extra"
-                              className="inline-block text-[var(--error)] opacity-80"
-                            >
-                              {extraChar}
-                            </span>
-                          ))
-                        : null}
-
-                      {caretAtWordEnd ? (
-                        <span
-                          aria-hidden="true"
-                          data-caret-active="true"
-                          className={`inline-block align-middle ${caretTransitionClass} ${
-                            visual.caretStyle === "block"
-                              ? "ml-[1px] h-[1.15em] w-[0.55em] rounded-[2px] bg-[var(--caret)]/80"
-                              : visual.caretStyle === "underline"
-                                ? "ml-[1px] h-[1.1em] w-[0.5em] border-b-2 border-[var(--caret)]"
-                                : "ml-[1px] h-[1.15em] w-[2px] rounded-full bg-[var(--caret)]"
-                          }`}
-                        />
-                      ) : null}
-                    </span>
-                  );
-                })}
-              </div>
-
-              {prompt.attribution ? (
-                <p className="mt-5 text-right text-xs italic text-[var(--muted)]">
-                  — {prompt.attribution}
-                </p>
-              ) : null}
-
-              {!isFocused ? (
-                <div className="mt-4 flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/80 px-3 py-1.5 text-xs text-[var(--muted)]">
-                  Click the prompt to resume typing
-                </div>
-              ) : null}
-            </div>
+            <TypingPrompt
+              prompt={prompt}
+              typingState={typingState}
+              caretStyle={visual.caretStyle}
+              smoothCaret={visual.smoothCaret}
+              ariaBusy={user !== null && signedSessionStatus === "loading"}
+              pulseIdleCaret
+              headerSlot={sessionStatusBanner}
+              canAcceptInput={ensureSignedSessionReady}
+              onKeystroke={commitKeystroke}
+              onPasteBlocked={recordBlockedPasteAttempt}
+              onInputFocus={handlePromptFocus}
+            />
           )}
 
           {!isFinished ? (

@@ -367,7 +367,6 @@ function WireframePreview({
  */
 export function LayoutCustomizer() {
   const {
-    layout,
     activeLayout,
     selectFreePreset,
     saveCustomLayout,
@@ -517,7 +516,7 @@ export function LayoutCustomizer() {
           <span className="text-xs text-[var(--muted)]">
             Saved preset:{" "}
             <span className="font-mono text-[var(--text)]">
-              {layout.presetId}
+              {activeLayout.presetId}
             </span>
           </span>
         </div>
@@ -529,7 +528,7 @@ export function LayoutCustomizer() {
         >
           {BUILT_IN_PRESET_CARDS.map((preset) => {
             const config = BUILT_IN_LAYOUT_PRESETS[preset.id];
-            const isSelected = !hasUnsavedDraft && layout.presetId === preset.id;
+            const isSelected = !hasUnsavedDraft && activeLayout.presetId === preset.id;
             return (
               <button
                 key={preset.id}

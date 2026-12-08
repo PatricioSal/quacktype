@@ -42,7 +42,6 @@ export interface PreferencesContextValue {
   updateGuestName: (name: string) => GuestIdentity;
   visual: VisualSettings;
   updateVisual: (patch: Partial<VisualSettings>) => void;
-  layout: LayoutConfig;
   activeLayout: LayoutConfig;
   selectFreePreset: (presetId: "minimal" | "arena") => void;
   saveCustomLayout: (
@@ -457,7 +456,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       updateGuestName,
       visual,
       updateVisual,
-      layout: activeLayout,
       activeLayout,
       selectFreePreset,
       saveCustomLayout,

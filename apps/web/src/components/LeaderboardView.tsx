@@ -10,51 +10,16 @@ import {
   type MatchMode,
 } from "@typing-game/shared";
 import { useAuthSession } from "@/lib/auth-client";
+import {
+  DIFFICULTY_OPTIONS,
+  MODE_OPTIONS,
+  formatAccuracy,
+  formatDate,
+  formatWpm,
+  getDifficultyLabel,
+  getModeLabel,
+} from "@/lib/format";
 import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
-
-const DIFFICULTY_OPTIONS: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
-
-const MODE_OPTIONS: readonly { id: MatchMode; label: string }[] = [
-  { id: "single", label: "Solo" },
-  { id: "multiplayer", label: "Multiplayer" },
-];
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
-function formatWpm(wpmTenths: number): string {
-  return (wpmTenths / 10).toFixed(1);
-}
-
-function formatAccuracy(accuracyBps: number): string {
-  return `${(accuracyBps / 100).toFixed(1)}%`;
-}
-
-function formatAchievedDate(isoString: string): string {
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) {
-    return "—";
-  }
-  return DATE_FORMATTER.format(parsed);
-}
-
-function getDifficultyLabel(difficulty: Difficulty): string {
-  return (
-    DIFFICULTY_OPTIONS.find((item) => item.id === difficulty)?.label ??
-    difficulty
-  );
-}
-
-function getModeLabel(mode: MatchMode): string {
-  return MODE_OPTIONS.find((item) => item.id === mode)?.label ?? mode;
-}
 
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
@@ -417,7 +382,7 @@ export function LeaderboardView() {
                       {formatAccuracy(entry.accuracyBps)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-[var(--muted)]">
-                      {formatAchievedDate(entry.achievedAt)}
+                      {formatDate(entry.achievedAt)}
                     </td>
                   </tr>
                 );
