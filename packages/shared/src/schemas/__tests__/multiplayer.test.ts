@@ -192,15 +192,22 @@ describe("Multiplayer WebSocket message schemas", () => {
       displayName: "GuestFox",
     });
 
-    expect(
-      ClientWsMessageSchema.parse({
-        type: "progress",
-        completedWords: 12,
-        charIndex: 64,
-        wpmTenths: 845,
-        accuracyBps: 9750,
-      }),
-    ).toMatchObject({ type: "progress", completedWords: 12 });
+    const parsedProgress = ClientWsMessageSchema.parse({
+      type: "progress",
+      completedWords: 12,
+      charIndex: 64,
+      wpmTenths: 845,
+      grossWpmTenths: 900,
+      accuracyBps: 9750,
+    });
+    expect(parsedProgress).toEqual({
+      type: "progress",
+      completedWords: 12,
+      charIndex: 64,
+      accuracyBps: 9750,
+    });
+    expect("wpmTenths" in parsedProgress).toBe(false);
+    expect("grossWpmTenths" in parsedProgress).toBe(false);
 
     expect(
       ClientWsMessageSchema.parse({
@@ -261,7 +268,6 @@ describe("Multiplayer WebSocket message schemas", () => {
         type: "progress",
         completedWords: -1,
         charIndex: 0,
-        wpmTenths: 0,
         accuracyBps: 10000,
       }).success,
     ).toBe(false);
@@ -281,6 +287,17 @@ describe("Multiplayer WebSocket message schemas", () => {
   });
 
   it("validates ServerWsMessage variants", () => {
+    expect(
+      ServerWsMessageSchema.parse({
+        type: "player_progress",
+        playerId: "guest:1",
+        completedWords: 12,
+        charIndex: 64,
+        wpmTenths: 845,
+        accuracyBps: 9750,
+      }),
+    ).toMatchObject({ type: "player_progress", wpmTenths: 845 });
+
     expect(
       ServerWsMessageSchema.parse({
         type: "countdown",

@@ -10,8 +10,14 @@ import {
   type RoomSnapshot,
   type ServerWsMessage,
 } from "@typing-game/shared";
-import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+  SELF,
+} from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getRoomTimers, type RealtimeEnv } from "../env";
 import worker from "../index";
 
 interface CloseInfo {
@@ -219,6 +225,7 @@ function getRoomStub(roomCode: string): DurableObjectStub {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(openClients.splice(0).map((c) => c.closeAndWait()));
   // Let DO webSocketClose handlers settle before isolatedStorage unwinds
   await new Promise((r) => setTimeout(r, 25));
@@ -442,7 +449,6 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       type: "progress",
       completedWords: 2,
       charIndex: 10,
-      wpmTenths: 750,
       accuracyBps: 10_000,
     });
     const specProgErr = await late.client.waitForMessage("error");
@@ -519,7 +525,6 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       type: "progress",
       completedWords: 5,
       charIndex: 24,
-      wpmTenths: 820,
       accuracyBps: 9800,
     });
     const prog = await p2.client.waitForMessage("player_progress");
@@ -914,5 +919,452 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     });
     const snapMsg = await allowedClient.waitForMessage("room_snapshot");
     expect(snapMsg.room.roomCode).toBe(code);
+  });
+
+  it("ignores client WPM and computes server-side", async () => {
+    const code = await createPrivateRoom("easy");
+    const p1 = await joinAsGuest(code, "wpm-1", "RacerOne");
+    const p2 = await joinAsGuest(code, "wpm-2", "RacerTwo");
+    const stub = getRoomStub(code);
+
+    p1.client.send({ type: "start_match" });
+    await p1.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await p1.client.waitForMessage("race_started");
+    await p2.client.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Client sends spoofed WPM fields + out-of-range charIndex/completedWords
+    p1.client.send({
+      type: "progress",
+      completedWords: 99_999,
+      charIndex: 99_999,
+      wpmTenths: 99_999,
+      grossWpmTenths: 99_999,
+      accuracyBps: 9_800,
+    });
+
+    const prog = await p2.client.waitForMessage("player_progress");
+    expect(prog.playerId).toBe(p1.snapshot.selfPlayerId);
+    expect(prog.completedWords).toBe(prompt.words.length);
+    expect(prog.charIndex).toBe(prompt.text.length);
+    expect(prog.wpmTenths).toBeGreaterThan(0);
+    expect(prog.wpmTenths).not.toBe(99_999);
+    expect(prog.accuracyBps).toBe(9_800);
+  });
+
+  it("rejects totalKeystrokes 0 and correct>total", async () => {
+    const code = await createPrivateRoom("easy");
+    const p1 = await joinAsGuest(code, "fin-val-1", "FinValidator");
+    const stub = getRoomStub(code);
+
+    p1.client.send({ type: "start_match" });
+    await p1.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await p1.client.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    // 1. totalKeystrokes = 0 -> INVALID_MESSAGE
+    p1.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: 0,
+      totalKeystrokes: 0,
+    });
+    const zeroErr = await p1.client.waitForMessage("error");
+    expect(zeroErr.code).toBe("INVALID_MESSAGE");
+
+    // 2. correctKeystrokes > totalKeystrokes -> INVALID_MESSAGE
+    p1.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length + 1,
+      totalKeystrokes: prompt.text.length,
+    });
+    const gtErr = await p1.client.waitForMessage("error");
+    expect(gtErr.code).toBe("INVALID_MESSAGE");
+
+    // 3. totalKeystrokes < prompt.text.length -> INVALID_MESSAGE
+    p1.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length - 1,
+      totalKeystrokes: prompt.text.length - 1,
+    });
+    const ltErr = await p1.client.waitForMessage("error");
+    expect(ltErr.code).toBe("INVALID_MESSAGE");
+
+    // 4. Valid finish still succeeds
+    p1.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+    const finished = await p1.client.waitForMessage("race_finished");
+    expect(finished.matchId).toBe(started.matchId);
+  });
+
+  it("progress burst does not call storage.put per message", async () => {
+    const code = await createPrivateRoom("easy");
+    const p1 = await joinAsGuest(code, "burst-1", "BurstOne");
+    const p2 = await joinAsGuest(code, "burst-2", "BurstTwo");
+    const stub = getRoomStub(code);
+
+    p1.client.send({ type: "start_match" });
+    await p1.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await p1.client.waitForMessage("race_started");
+    await p2.client.waitForMessage("race_started");
+
+    let putCalls = 0;
+    let setAlarmCalls = 0;
+    await runInDurableObject(stub, (_instance, state) => {
+      const origPut = state.storage.put.bind(state.storage);
+      state.storage.put = (async (...args: unknown[]) => {
+        putCalls += 1;
+        return await (origPut as (...a: unknown[]) => Promise<unknown>)(...args);
+      }) as typeof state.storage.put;
+
+      const origSetAlarm = state.storage.setAlarm.bind(state.storage);
+      state.storage.setAlarm = (async (...args: unknown[]) => {
+        setAlarmCalls += 1;
+        return await (origSetAlarm as (...a: unknown[]) => Promise<unknown>)(
+          ...args,
+        );
+      }) as typeof state.storage.setAlarm;
+    });
+
+    for (let i = 1; i <= 6; i += 1) {
+      p1.client.send({
+        type: "progress",
+        completedWords: i,
+        charIndex: i * 4,
+        accuracyBps: 9_900,
+      });
+    }
+
+    for (let i = 1; i <= 6; i += 1) {
+      const prog = await p2.client.waitForMessage(
+        "player_progress",
+        (m) => m.charIndex === i * 4,
+      );
+      expect(prog.completedWords).toBe(i);
+    }
+
+    await runInDurableObject(stub, () => {
+      expect(putCalls).toBe(1);
+      expect(setAlarmCalls).toBe(0);
+    });
+  });
+
+  it("uninitialized room closes immediately with 4004", async () => {
+    const missingCode = "QQQQQQ";
+    const missing = await connectWs(missingCode);
+
+    // Do NOT send hello — server must reject immediately on upgrade
+    const err = await missing.waitForMessage("error");
+    expect(err.code).toBe("ROOM_NOT_FOUND");
+    const closeInfo = await missing.waitForClose();
+    expect(closeInfo.code).toBe(WS_CLOSE_CODES.NOT_FOUND);
+
+    await runInDurableObject(getRoomStub(missingCode), async (_inst, state) => {
+      const stored = await state.storage.list();
+      expect(stored.size).toBe(0);
+      expect(await state.storage.getAlarm()).toBeNull();
+      expect(state.getWebSockets()).toHaveLength(0);
+    });
+  });
+
+  it("closes socket that never sends hello after timeout", async () => {
+    expect(getRoomTimers(env).helloTimeoutMs).toBe(10_000);
+    expect(
+      getRoomTimers({ ...env, HELLO_TIMEOUT_MS: "2500" }).helloTimeoutMs,
+    ).toBe(2500);
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const authed = await joinAsGuest(code, "hello-ok", "AuthedPlayer");
+
+    const silent = await connectWs(code);
+
+    await runInDurableObject(stub, async (_inst, state) => {
+      expect(await state.storage.getAlarm()).not.toBeNull();
+    });
+
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    const err = await silent.waitForMessage("error");
+    expect(err.code).toBe("UNAUTHORIZED");
+    const close = await silent.waitForClose();
+    expect(close.code).toBe(WS_CLOSE_CODES.UNAUTHORIZED);
+
+    // Authenticated player remains connected
+    authed.client.send({ type: "ping", clientTimeMs: 42 });
+    const pong = await authed.client.waitForMessage("pong");
+    expect(pong.clientTimeMs).toBe(42);
+
+    // Env-overridden HELLO_TIMEOUT_MS (< IDLE_CLEANUP_MS) closes silent socket on empty room without closing room
+    const overrideCode = await createPrivateRoom("easy");
+    const overrideStub = getRoomStub(overrideCode);
+    await runInDurableObject(overrideStub, (instance) => {
+      const doAny = instance as unknown as { env: RealtimeEnv };
+      doAny.env = { ...doAny.env, HELLO_TIMEOUT_MS: "200" };
+    });
+    const silentOnEmpty = await connectWs(overrideCode);
+    expect(await runDurableObjectAlarm(overrideStub)).toBe(true);
+    expect((await silentOnEmpty.waitForMessage("error")).code).toBe(
+      "UNAUTHORIZED",
+    );
+    expect((await silentOnEmpty.waitForClose()).code).toBe(
+      WS_CLOSE_CODES.UNAUTHORIZED,
+    );
+    const lateJoiner = await joinAsGuest(overrideCode, "late-ok", "LateOk");
+    expect(lateJoiner.snapshot.roomCode).toBe(overrideCode);
+  });
+
+  it("rejects 9th pending unauthenticated socket", async () => {
+    const code = await createPrivateRoom("easy");
+    const pendingClients: TestWsClient[] = [];
+
+    for (let i = 0; i < 8; i += 1) {
+      pendingClients.push(await connectWs(code));
+    }
+
+    const ninth = await connectWs(code);
+    const err = await ninth.waitForMessage("error");
+    expect(err.code).toBe("RATE_LIMITED");
+    const close = await ninth.waitForClose();
+    expect(close.code).toBe(WS_CLOSE_CODES.RATE_LIMITED);
+
+    // Authenticating one pending socket frees a pending slot
+    pendingClients[0]!.send({
+      type: "hello",
+      guestId: "pending-to-authed",
+      displayName: "AuthedNow",
+    });
+    await pendingClients[0]!.waitForMessage("room_snapshot");
+
+    const tenth = await connectWs(code);
+    tenth.send({
+      type: "hello",
+      guestId: "tenth-user",
+      displayName: "TenthUser",
+    });
+    const snap = await tenth.waitForMessage("room_snapshot");
+    expect(snap.room.players).toHaveLength(2);
+  });
+
+  it("friend can join finished private room after two racers closed tabs", async () => {
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const r1 = await joinAsGuest(code, "pod-1", "Racer1");
+    const r2 = await joinAsGuest(code, "pod-2", "Racer2");
+    const r3 = await joinAsGuest(code, "pod-3", "Racer3");
+    const r4 = await joinAsGuest(code, "pod-4", "Racer4");
+
+    r1.client.send({ type: "start_match" });
+    await r1.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await r1.client.waitForMessage("race_started");
+    await Promise.all([
+      r2.client.waitForMessage("race_started"),
+      r3.client.waitForMessage("race_started"),
+      r4.client.waitForMessage("race_started"),
+    ]);
+
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+    const fin = {
+      type: "finish" as const,
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    };
+    r1.client.send(fin);
+    r2.client.send(fin);
+    r3.client.send(fin);
+    r4.client.send(fin);
+    await r1.client.waitForMessage("race_finished");
+
+    // Two racers (including original host r1) close their tabs on podium
+    await r1.client.closeAndWait();
+    await r4.client.closeAndWait();
+
+    // Wait briefly for close handlers to run & transfer host to r2
+    const afterLeavesSnap = await r2.client.waitForMessage(
+      "room_snapshot",
+      (m) =>
+        m.room.players.some(
+          (p) => p.playerId === r2.snapshot.selfPlayerId && p.isHost,
+        ),
+    );
+    expect(afterLeavesSnap.room.status).toBe("finished");
+
+    // 5th friend joins the finished room -> disconnected r1/r4 pruned, friend admitted
+    const r5 = await joinAsGuest(code, "pod-5", "FriendFive");
+    expect(r5.snapshot.status).toBe("finished");
+    expect(r5.snapshot.players).toHaveLength(3);
+    expect(
+      r5.snapshot.players.some((p) => p.playerId === r5.snapshot.selfPlayerId),
+    ).toBe(true);
+    expect(
+      r5.snapshot.players.find((p) => p.playerId === r2.snapshot.selfPlayerId)
+        ?.isHost,
+    ).toBe(true);
+
+    // New host r2 triggers rematch -> friend r5 is promoted to racer
+    r2.client.send({ type: "rematch" });
+    const rematchSnap = await r5.client.waitForMessage(
+      "room_snapshot",
+      (m) => m.room.status === "waiting",
+    );
+    expect(
+      rematchSnap.room.players.find(
+        (p) => p.playerId === r5.snapshot.selfPlayerId,
+      )?.role,
+    ).toBe("racer");
+  });
+
+  it("/internal/init refuses when closed state exists", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("{}", { status: 503 }),
+    );
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const token = await signRealtimeJwt(
+      {
+        sub: "usr_closed_init",
+        name: "ClosedInitUser",
+        isGuest: false,
+        plan: "pro",
+        role: "user",
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+    const ws = await connectWs(code);
+    ws.send({ type: "hello", token });
+    await ws.waitForMessage("room_snapshot");
+
+    ws.send({ type: "start_match" });
+    await ws.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await ws.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    ws.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+    await ws.waitForMessage("race_finished");
+    await runInDurableObject(stub, async (instance) => {
+      await (
+        instance as unknown as { waitForPendingSettlements: () => Promise<void> }
+      ).waitForPendingSettlements();
+    });
+
+    await ws.closeAndWait();
+    // Run retries + idle cleanup until room is closed with a pending settlement
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, async (instance) => {
+      await (
+        instance as unknown as { waitForPendingSettlements: () => Promise<void> }
+      ).waitForPendingSettlements();
+    });
+
+    // Force status closed while retaining pendingSettlements to verify /internal/init guard
+    await runInDurableObject(stub, async (instance) => {
+      const doAny = instance as unknown as {
+        roomState: { status: string; pendingSettlements: unknown[] } | null;
+        persistAndSchedule: () => Promise<void>;
+      };
+      expect(doAny.roomState?.pendingSettlements.length).toBeGreaterThan(0);
+      doAny.roomState!.status = "closed";
+      await doAny.persistAndSchedule();
+    });
+
+    const reinitRes = await stub.fetch("https://room.internal/internal/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomCode: code,
+        visibility: "private",
+        difficulty: "easy",
+        createdAt: Date.now(),
+      }),
+    });
+    expect(reinitRes.status).toBe(409);
+    expect(await reinitRes.json()).toEqual({ error: "ALREADY_EXISTS" });
+
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as {
+        roomState: { status: string; pendingSettlements: unknown[] } | null;
+      };
+      expect(doAny.roomState?.status).toBe("closed");
+      expect(doAny.roomState?.pendingSettlements).toHaveLength(1);
+    });
+  });
+
+  it("webSocketClose echoes only 1000 or 3000..4999 and caps reason at 123 bytes", async () => {
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+
+    await runInDurableObject(stub, async (instance) => {
+      const closedCalls: Array<{ code: number; reason: string }> = [];
+      const makeMockWs = () =>
+        ({
+          deserializeAttachment: () => ({
+            socketId: "mock-sock",
+            authenticated: false,
+            playerId: null,
+            rateTimestamps: [],
+            superseded: true,
+            connectedAt: Date.now(),
+          }),
+          serializeAttachment: () => {},
+          close: (closeCode: number, closeReason: string) => {
+            closedCalls.push({ code: closeCode, reason: closeReason });
+          },
+        }) as unknown as WebSocket;
+
+      const doInst = instance as unknown as {
+        webSocketClose: (
+          ws: WebSocket,
+          code: number,
+          reason: string,
+        ) => Promise<void>;
+      };
+
+      // Non-echoable 1001 + long ASCII reason
+      await doInst.webSocketClose(makeMockWs(), 1001, "x".repeat(200));
+      expect(closedCalls[0]!.code).toBe(1000);
+      expect(
+        new TextEncoder().encode(closedCalls[0]!.reason).byteLength,
+      ).toBeLessThanOrEqual(123);
+
+      // Multi-byte UTF-8 truncation must not split a character or exceed 123 bytes
+      const emojiReason = "😀".repeat(40); // 160 UTF-8 bytes
+      await doInst.webSocketClose(makeMockWs(), 1005, emojiReason);
+      expect(closedCalls[1]!.code).toBe(1000);
+      expect(
+        new TextEncoder().encode(closedCalls[1]!.reason).byteLength,
+      ).toBeLessThanOrEqual(123);
+      expect(closedCalls[1]!.reason).not.toContain("\uFFFD");
+
+      // Valid 3000..4999 code is echoed verbatim
+      await doInst.webSocketClose(makeMockWs(), 3005, "Custom close");
+      expect(closedCalls[2]).toEqual({ code: 3005, reason: "Custom close" });
+    });
   });
 });

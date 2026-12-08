@@ -411,11 +411,16 @@ describe("MultiplayerRoom", () => {
         m.type === "progress",
     );
     expect(progressMessages.length).toBeGreaterThanOrEqual(1);
-    expect(progressMessages[0]).toMatchObject({
+    expect(progressMessages.at(-1)).toEqual({
       type: "progress",
       completedWords: 1,
       charIndex: firstWord.length + 1,
+      accuracyBps: expect.any(Number),
     });
+    for (const msg of progressMessages) {
+      expect("wpmTenths" in msg).toBe(false);
+      expect("grossWpmTenths" in msg).toBe(false);
+    }
 
     // Finish the rest of the prompt.
     const remainingText = expectedPrompt.text.slice(firstWord.length + 1);

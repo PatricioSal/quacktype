@@ -11,7 +11,13 @@ import {
   type RoomSnapshot,
   type ServerWsMessage,
 } from "@typing-game/shared";
-import { env, reset, runDurableObjectAlarm, SELF } from "cloudflare:test";
+import {
+  env,
+  reset,
+  runDurableObjectAlarm,
+  runInDurableObject,
+  SELF,
+} from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LOBBY_DIRECTORY_ID,
@@ -289,6 +295,15 @@ function getRoomStub(roomCode: string): DurableObjectStub {
 
 function getLobbyStub(): DurableObjectStub {
   return env.LOBBY_DIRECTORY.get(env.LOBBY_DIRECTORY.idFromName("global"));
+}
+
+async function waitForSettlements(stub: DurableObjectStub): Promise<void> {
+  await runInDurableObject(stub, async (instance) => {
+    const room = instance as unknown as {
+      waitForPendingSettlements: () => Promise<void>;
+    };
+    await room.waitForPendingSettlements();
+  });
 }
 
 afterEach(async () => {
@@ -875,14 +890,17 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     await authed.client.waitForMessage("race_finished");
 
     // Attempt 1 fired immediately after race_finished broadcast -> 503
-    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await waitForSettlements(stub);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     // Retry 1 (attempt 2) via alarm -> 503
     expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await waitForSettlements(stub);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
     // Retry 2 (attempt 3) via alarm -> 200
     expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await waitForSettlements(stub);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
 
     for (const attempt of capturedAttempts) {
@@ -943,13 +961,15 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     g2.client.send(fin);
     await u1.client.waitForMessage("race_finished");
     // Attempt 1 (t0): 503 -> retry 1 scheduled at +200ms
-    await vi.waitFor(() => expect(calls).toBe(1));
+    await waitForSettlements(stub);
+    expect(calls).toBe(1);
 
     // Guest leaves -> 1 human remains on podium (podiumEndsAt at +500ms)
     await g2.client.closeAndWait();
 
     // Alarm #1 (+200ms): retry 1 -> 503, retry 2 scheduled at +200 + 400 = +600ms
     expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await waitForSettlements(stub);
     expect(calls).toBe(2);
 
     // Alarm #2 (+500ms): podium expires -> room closes (4010), storage preserved for pending retry 2!
@@ -963,6 +983,7 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
 
     // Alarm #3 (+600ms): retry 2 runs even on closed room -> 200, then wipes DO storage
     expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await waitForSettlements(stub);
     expect(calls).toBe(3);
 
     // No further alarms left
@@ -1006,7 +1027,8 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
       totalKeystrokes: prompt400.text.length,
     });
     await u400.client.waitForMessage("race_finished");
-    await vi.waitFor(() => expect(calls400).toBe(1));
+    await waitForSettlements(stub400);
+    expect(calls400).toBe(1);
 
     // Next alarm is idle cleanup (not retry)
     await u400.client.closeAndWait();
@@ -1037,14 +1059,18 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
       totalKeystrokes: prompt503.text.length,
     });
     await u503.client.waitForMessage("race_finished");
-    await vi.waitFor(() => expect(calls503).toBe(1));
+    await waitForSettlements(stub503);
+    expect(calls503).toBe(1);
 
     // 3 retries
     expect(await runDurableObjectAlarm(stub503)).toBe(true);
+    await waitForSettlements(stub503);
     expect(calls503).toBe(2);
     expect(await runDurableObjectAlarm(stub503)).toBe(true);
+    await waitForSettlements(stub503);
     expect(calls503).toBe(3);
     expect(await runDurableObjectAlarm(stub503)).toBe(true);
+    await waitForSettlements(stub503);
     expect(calls503).toBe(4);
 
     // Next alarm is idle cleanup, no 5th fetch call
@@ -1120,9 +1146,11 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
       totalKeystrokes: promptNet.text.length,
     });
     await uNet.client.waitForMessage("race_finished");
-    await vi.waitFor(() => expect(netCalls).toBe(1));
+    await waitForSettlements(privStub);
+    expect(netCalls).toBe(1);
 
     expect(await runDurableObjectAlarm(privStub)).toBe(true);
+    await waitForSettlements(privStub);
     expect(netCalls).toBe(2);
   });
 
@@ -1170,6 +1198,214 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
         { status: 200 },
       ),
     );
+    await waitForSettlements(stub);
+  });
+
+  it("room messages are processed while settlement fetch is pending", async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchPendingPromise = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => fetchPendingPromise);
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const user = await joinAsUser(code, "usr_nonblock", "NonBlockingUser");
+
+    user.client.send({ type: "start_match" });
+    await user.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await user.client.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    user.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+
+    await user.client.waitForMessage("race_finished");
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+
+    // While settlement fetch is still unresolved, ping and rematch MUST be processed immediately
+    user.client.send({ type: "ping", clientTimeMs: 12345 });
+    const pong = await user.client.waitForMessage("pong", undefined, 500);
+    expect(pong.clientTimeMs).toBe(12345);
+
+    user.client.send({ type: "rematch" });
+    const rematchSnap = await user.client.waitForMessage(
+      "room_snapshot",
+      (m) => m.room.status === "waiting",
+      500,
+    );
+    expect(rematchSnap.room.status).toBe("waiting");
+
+    resolveFetch(
+      new Response(
+        JSON.stringify({ matchId: started.matchId, settledCount: 1, results: [] }),
+        { status: 200 },
+      ),
+    );
+    await waitForSettlements(stub);
+  });
+
+  it("refuses settlement over non-local http WEB_APP_URL, logs config error, and drops entry", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const user = await joinAsUser(code, "usr_s1", "S1User");
+
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as { env: { WEB_APP_URL?: string } };
+      doAny.env = {
+        ...doAny.env,
+        WEB_APP_URL: "http://insecure-app.example.com",
+      };
+    });
+
+    user.client.send({ type: "start_match" });
+    await user.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await user.client.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    user.client.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+    await user.client.waitForMessage("race_finished");
+    await waitForSettlements(stub);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as {
+        roomState: { pendingSettlements: unknown[] } | null;
+      };
+      expect(doAny.roomState?.pendingSettlements).toHaveLength(0);
+    });
+  });
+
+  it("solo human DNF vs pacer ends race without ticking bot to completion", async () => {
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const solo = await joinAsGuest(code, "p11-solo", "SoloAbandon");
+
+    solo.client.send({ type: "start_pacer_match", targetWpm: 50 });
+    await solo.client.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await solo.client.waitForMessage("race_started");
+
+    // Solo human abandons immediately after race starts
+    await solo.client.closeAndWait();
+
+    // Grace alarm fires -> human marked DNF -> race finishes immediately without ticking bot
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as {
+        roomState: {
+          status: string;
+          pacerNextTickAt: number | null;
+          players: Array<{
+            playerId: string;
+            role: string;
+            status: string;
+            charIndex: number;
+          }>;
+        } | null;
+      };
+      expect(doAny.roomState?.status).toBe("finished");
+      expect(doAny.roomState?.pacerNextTickAt).toBeNull();
+      const bot = doAny.roomState?.players.find((p) => p.role === "bot");
+      expect(bot?.status).toBe("dnf");
+      expect(bot?.charIndex).toBe(0);
+    });
+
+    // Next alarm is idle cleanup, NOT a pacer tick
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as { roomState: unknown };
+      expect(doAny.roomState).toBeNull();
+    });
+  });
+
+  it("start_pacer_match returns INVALID_STATE and does not start if LobbyDirectoryDO delisting fails", async () => {
+    const { roomCode } = await quickMatch("easy");
+    const stub = getRoomStub(roomCode);
+    const solo = await joinAsGuest(roomCode, "delist-fail", "DelistFailUser");
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as {
+        env: {
+          LOBBY_DIRECTORY: {
+            idFromName: (name: string) => DurableObjectId;
+            get: (id: DurableObjectId) => {
+              fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+            };
+          };
+        };
+      };
+      const origLobby = doAny.env.LOBBY_DIRECTORY;
+      doAny.env = {
+        ...doAny.env,
+        LOBBY_DIRECTORY: {
+          ...origLobby,
+          idFromName: (name: string) => origLobby.idFromName(name),
+          get: (id: DurableObjectId) => {
+            const realStub = (
+              origLobby as unknown as {
+                get: (id: DurableObjectId) => {
+                  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+                };
+              }
+            ).get(id);
+            return {
+              fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+                const method =
+                  init?.method ??
+                  (input instanceof Request ? input.method : "GET");
+                if (method.toUpperCase() === "DELETE") {
+                  return new Response(JSON.stringify({ error: "LOBBY_DOWN" }), {
+                    status: 500,
+                  });
+                }
+                return realStub.fetch(input, init);
+              },
+            };
+          },
+        },
+      };
+    });
+
+    solo.client.send({ type: "start_pacer_match", targetWpm: 80 });
+    const err = await solo.client.waitForMessage("error");
+    expect(err.code).toBe("INVALID_STATE");
+
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as {
+        roomState: {
+          visibility: string;
+          status: string;
+          pacerBotEnabled: boolean;
+        } | null;
+      };
+      expect(doAny.roomState?.visibility).toBe("public");
+      expect(doAny.roomState?.status).toBe("waiting");
+      expect(doAny.roomState?.pacerBotEnabled).toBe(false);
+    });
   });
 
   it("preserves Match 1 settlement retry when Match 2 finishes via fast rematch before Match 1 retry fires", async () => {
@@ -1227,11 +1463,11 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     authed.client.send(fin1);
     guest.client.send(fin1);
     await authed.client.waitForMessage("race_finished");
-    await vi.waitFor(() =>
-      expect(attemptsByMatch.get(started1.matchId)).toBe(1),
-    );
-    // Run Retry 1 (+200ms) -> 503, schedules Retry 2 at +600ms
+    await waitForSettlements(stub);
+    // Wait for Retry 1 (+200ms) -> 503, schedules Retry 2 at +600ms
+    expect(attemptsByMatch.get(started1.matchId)).toBe(1);
     expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await waitForSettlements(stub);
     expect(attemptsByMatch.get(started1.matchId)).toBe(2);
     expect(settledMatchIds).not.toContain(started1.matchId);
 
@@ -1261,13 +1497,13 @@ describe("Review Focus #3: Signed settlement dispatch, retries & guest skip", ()
     guest.client.send(fin2);
     await authed.client.waitForMessage("race_finished");
 
-    await vi.waitFor(() =>
-      expect(settledMatchIds).toContain(started2.matchId),
-    );
+    await waitForSettlements(stub);
+    expect(settledMatchIds).toContain(started2.matchId);
     expect(settledMatchIds).not.toContain(started1.matchId);
 
     // Trigger alarm for Match 1's pending retry 2 -> Match 1 MUST still be delivered!
     expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await waitForSettlements(stub);
     expect(settledMatchIds).toContain(started1.matchId);
     expect(settledMatchIds).toContain(started2.matchId);
     expect(attemptsByMatch.get(started1.matchId)).toBe(3);

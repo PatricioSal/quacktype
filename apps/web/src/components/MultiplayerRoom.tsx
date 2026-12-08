@@ -964,9 +964,6 @@ export function MultiplayerRoom({
           type: "progress",
           completedWords: next.currentWordIndex,
           charIndex,
-          wpmTenths: elapsedMs < PROGRESS_THROTTLE_MS ? 0 : computed.wpmTenths,
-          grossWpmTenths:
-            elapsedMs < PROGRESS_THROTTLE_MS ? 0 : computed.grossWpmTenths,
           accuracyBps: computed.accuracyBps,
         });
         if (sent) {

@@ -238,8 +238,6 @@ export const ClientWsMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("progress"),
     completedWords: z.number().int().nonnegative(),
     charIndex: z.number().int().nonnegative(),
-    wpmTenths: z.number().int().nonnegative(),
-    grossWpmTenths: z.number().int().nonnegative().optional(),
     accuracyBps: z.number().int().min(0).max(10_000),
   }),
   z.object({
