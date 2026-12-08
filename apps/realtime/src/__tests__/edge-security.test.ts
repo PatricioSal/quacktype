@@ -279,4 +279,42 @@ describe("Realtime edge security & rate limits", () => {
     expect(await res.json()).toEqual({ error: "INTERNAL_ERROR" });
     expect(errorSpy).toHaveBeenCalled();
   });
+
+  it("fetch error boundary catches async RoomDO stub.fetch rejection on WS upgrade and returns JSON 500 with CORS", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const brokenRoomsNamespace = {
+      ...env.ROOMS,
+      idFromName: (name: string) => env.ROOMS.idFromName(name),
+      get: () =>
+        ({
+          fetch: async () => {
+            throw new Error("Async RoomDO failure");
+          },
+        }) as unknown as ReturnType<RealtimeEnv["ROOMS"]["get"]>,
+    } as unknown as RealtimeEnv["ROOMS"];
+
+    const brokenEnv: RealtimeEnv = {
+      ...env,
+      ROOMS: brokenRoomsNamespace,
+    };
+
+    const res = await worker.fetch(
+      new Request("https://realtime.test/rooms/ABCDEF/ws", {
+        headers: {
+          Upgrade: "websocket",
+          Origin: TEST_ORIGIN,
+          "CF-Connecting-IP": "203.0.113.120",
+        },
+      }),
+      brokenEnv,
+    );
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("Content-Type")).toContain("application/json");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(TEST_ORIGIN);
+    expect(res.headers.get("Vary")).toBe("Origin");
+    expect(await res.json()).toEqual({ error: "INTERNAL_ERROR" });
+    expect(errorSpy).toHaveBeenCalled();
+  });
 });

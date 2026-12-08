@@ -342,7 +342,7 @@ export default {
         }
 
         const stub = env.ROOMS.get(env.ROOMS.idFromName(parsedCode.data));
-        return stub.fetch(request);
+        return await stub.fetch(request);
       }
 
       return withCors(
