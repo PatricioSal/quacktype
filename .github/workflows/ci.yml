@@ -38,12 +38,16 @@ jobs:
         run: pnpm typecheck
 
       - name: Build production bundles
+        env:
+          NEXT_PUBLIC_REALTIME_URL: http://127.0.0.1:8787
         run: pnpm build
 
       - name: Install Playwright Chromium
         run: pnpm --filter @typing-game/web exec playwright install --with-deps chromium
 
       - name: Run Playwright E2E smoke suite
+        env:
+          NEXT_PUBLIC_REALTIME_URL: http://127.0.0.1:8787
         run: pnpm test:e2e
 
       - name: Upload Playwright report on failure

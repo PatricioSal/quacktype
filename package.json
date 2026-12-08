@@ -4,6 +4,7 @@
   "packageManager": "pnpm@12.26.0",
   "scripts": {
     "dev": "corepack pnpm --filter @typing-game/web dev",
+    "dev:realtime": "corepack pnpm --filter @typing-game/realtime dev",
     "build": "corepack pnpm -r --if-present build",
     "typecheck": "corepack pnpm -r typecheck",
     "test": "corepack pnpm -r test",
