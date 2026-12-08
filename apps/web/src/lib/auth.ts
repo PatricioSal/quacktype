@@ -1,11 +1,21 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import {
+  SECURE_COOKIE_PREFIX,
+  getCookies,
+  stripSecureCookiePrefix,
+} from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
 import { getDb, isStaticTestMode, type AppDatabase } from "../db";
 import { BETTER_AUTH_SCHEMA } from "../db/schema";
 import { DEFAULT_PLAYER_DISPLAY_NAME } from "./display-name";
+import { createBetterAuthRateLimitStorage } from "./rate-limit";
+import { TRUSTED_IP_HEADERS } from "./request-guards";
+
+export const MIN_BETTER_AUTH_SECRET_LENGTH = 32;
 
 export type AuthEnv = {
+  NODE_ENV?: string;
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_BASE_URL?: string;
   BETTER_AUTH_URL?: string;
@@ -33,6 +43,7 @@ export const EMAIL_PASSWORD_CONFIG = {
   enabled: true,
   minPasswordLength: 8,
   maxPasswordLength: 128,
+  // shortcut: requireEmailVerification is left off because no email sender is configured; enable once transactional email delivery is wired up
 } as const;
 
 export const USER_ADDITIONAL_FIELDS = {
@@ -140,6 +151,7 @@ export function buildTrustedOrigins(env: AuthEnv): string[] {
 
 function readAuthEnv(source: NodeJS.ProcessEnv = process.env): AuthEnv {
   return {
+    NODE_ENV: source.NODE_ENV,
     BETTER_AUTH_SECRET: source.BETTER_AUTH_SECRET,
     BETTER_AUTH_BASE_URL: source.BETTER_AUTH_BASE_URL,
     BETTER_AUTH_URL: source.BETTER_AUTH_URL,
@@ -154,26 +166,53 @@ function readAuthEnv(source: NodeJS.ProcessEnv = process.env): AuthEnv {
   };
 }
 
+export function buildAuthBaseOptions(env: AuthEnv = readAuthEnv()) {
+  const baseURL = resolveAuthBaseUrl(env);
+  const trustedOrigins = buildTrustedOrigins(env);
+
+  return {
+    baseURL,
+    trustedOrigins,
+    emailAndPassword: EMAIL_PASSWORD_CONFIG,
+    socialProviders: buildSocialProviders(env),
+    user: {
+      additionalFields: USER_ADDITIONAL_FIELDS,
+    },
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: [...TRUSTED_IP_HEADERS],
+      },
+    },
+  };
+}
+
 export function createAuthInstance(
   env: AuthEnv = readAuthEnv(),
   db: AppDatabase = getDb(),
 ) {
+  const nodeEnv = (env.NODE_ENV ?? process.env.NODE_ENV)?.trim();
   const secret = env.BETTER_AUTH_SECRET?.trim() || undefined;
-  const baseURL = resolveAuthBaseUrl(env);
-  const trustedOrigins = buildTrustedOrigins(env);
+  if (
+    nodeEnv !== "test" &&
+    (!secret || secret.length < MIN_BETTER_AUTH_SECRET_LENGTH)
+  ) {
+    throw new Error(
+      `BETTER_AUTH_SECRET must be set and at least ${MIN_BETTER_AUTH_SECRET_LENGTH} characters long outside test environments.`,
+    );
+  }
+
+  const baseOptions = buildAuthBaseOptions(env);
 
   return betterAuth({
+    ...baseOptions,
     secret,
-    baseURL,
-    trustedOrigins,
-    emailAndPassword: EMAIL_PASSWORD_CONFIG,
     database: drizzleAdapter(db, {
       provider: "pg",
       schema: BETTER_AUTH_SCHEMA,
     }),
-    socialProviders: buildSocialProviders(env),
-    user: {
-      additionalFields: USER_ADDITIONAL_FIELDS,
+    rateLimit: {
+      enabled: true,
+      customStorage: createBetterAuthRateLimitStorage(db),
     },
     databaseHooks: {
       user: {
@@ -214,4 +253,78 @@ export function getAuth(): AuthInstance {
     cachedAuth = createAuthInstance(readAuthEnv());
   }
   return cachedAuth;
+}
+
+function formatSameSite(
+  sameSite: string | undefined,
+): "Lax" | "Strict" | "None" {
+  const normalized = sameSite?.toLowerCase();
+  if (normalized === "strict") return "Strict";
+  if (normalized === "none") return "None";
+  return "Lax";
+}
+
+function formatExpiredCookieHeader(
+  name: string,
+  attributes: {
+    path?: string;
+    domain?: string;
+    httpOnly?: boolean;
+    sameSite?: string;
+  },
+  secure: boolean,
+): string {
+  const parts = [
+    `${name}=`,
+    "Max-Age=0",
+    `Path=${attributes.path || "/"}`,
+  ];
+  if (attributes.domain) {
+    parts.push(`Domain=${attributes.domain}`);
+  }
+  if (attributes.httpOnly !== false) {
+    parts.push("HttpOnly");
+  }
+  parts.push(`SameSite=${formatSameSite(attributes.sameSite)}`);
+  if (secure) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+
+/**
+ * Reads Better Auth's configured session cookie names/prefix and builds
+ * `Set-Cookie` expiry headers for both standard and `__Secure-` variants.
+ */
+export function getExpiredSessionCookieHeaders(
+  env: AuthEnv = readAuthEnv(),
+): string[] {
+  const authCookies = getCookies(
+    cachedAuth?.options ?? buildAuthBaseOptions(env),
+  );
+  const sessionCookies = [authCookies.sessionToken, authCookies.sessionData];
+  const headers: string[] = [];
+  const seen = new Set<string>();
+
+  for (const cookie of sessionCookies) {
+    const baseName = stripSecureCookiePrefix(cookie.name);
+    const variants: Array<{ name: string; secure: boolean }> = [
+      { name: baseName, secure: false },
+      { name: `${SECURE_COOKIE_PREFIX}${baseName}`, secure: true },
+    ];
+
+    for (const variant of variants) {
+      if (seen.has(variant.name)) continue;
+      seen.add(variant.name);
+      headers.push(
+        formatExpiredCookieHeader(
+          variant.name,
+          cookie.attributes,
+          variant.secure,
+        ),
+      );
+    }
+  }
+
+  return headers;
 }

@@ -4,9 +4,15 @@ import {
   handleGetPreferences,
   handleUpdatePreferences,
 } from "@/lib/preferences-service";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { assertSameOrigin, parseJsonBody } from "@/lib/request-guards";
+import { withRouteErrorBoundary } from "@/lib/route-boundary";
 import { getServerSession } from "@/lib/session";
 
-export async function GET(request: Request): Promise<Response> {
+const PREFERENCES_PUT_LIMIT = 60;
+const PREFERENCES_PUT_WINDOW_MS = 60_000;
+
+export const GET = withRouteErrorBoundary(async (request: Request) => {
   const session = await getServerSession(request.headers);
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
@@ -18,25 +24,39 @@ export async function GET(request: Request): Promise<Response> {
   });
 
   return NextResponse.json(result.body, { status: result.status });
-}
+});
 
-export async function PUT(request: Request): Promise<Response> {
+export const PUT = withRouteErrorBoundary(async (request: Request) => {
+  const originError = assertSameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   const session = await getServerSession(request.headers);
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
+  const db = hasDatabaseUrl() ? getDb() : null;
+  const rateLimitError = await enforceRateLimit(
+    db,
+    `api:preferences:put:${session.id}`,
+    PREFERENCES_PUT_LIMIT,
+    PREFERENCES_PUT_WINDOW_MS,
+  );
+  if (rateLimitError) {
+    return rateLimitError;
   }
 
-  const result = await handleUpdatePreferences(rawBody, {
-    db: hasDatabaseUrl() ? getDb() : null,
+  const parsedJson = await parseJsonBody(request);
+  if (!parsedJson.ok) {
+    return parsedJson.response;
+  }
+
+  const result = await handleUpdatePreferences(parsedJson.data, {
+    db,
     session,
   });
 
   return NextResponse.json(result.body, { status: result.status });
-}
+});

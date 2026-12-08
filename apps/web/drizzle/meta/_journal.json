@@ -22,6 +22,13 @@
       "when": 1796770650877,
       "tag": "0002_brief_reavers",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796771672894,
+      "tag": "0003_thin_thanos",
+      "breakpoints": true
     }
   ]
 }

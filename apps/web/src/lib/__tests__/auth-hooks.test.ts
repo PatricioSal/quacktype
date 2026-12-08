@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppDatabase } from "@/db";
-import { schema, users } from "@/db/schema";
+import { rateLimits, schema, users } from "@/db/schema";
 import { createAuthInstance } from "@/lib/auth";
 
 const DRIZZLE_DIR = path.resolve(import.meta.dirname, "../../../drizzle");
@@ -129,5 +129,55 @@ describe("Better Auth databaseHooks.user.create.before (PGlite + Drizzle)", () =
     expect(persistedSecond?.displayName).toBe("Player");
     expect(persistedSecond?.plan).toBe("free");
     expect(persistedSecond?.role).toBe("user");
+  });
+
+  it("enforces Better Auth rateLimit via rate_limits customStorage and configured ipAddressHeaders", async () => {
+    const auth = createAuthInstance(
+      { BETTER_AUTH_SECRET: "test-better-auth-secret-32-chars-minimum" },
+      db,
+    );
+
+    expect(auth.options.advanced?.ipAddress?.ipAddressHeaders).toEqual([
+      "x-vercel-forwarded-for",
+      "x-real-ip",
+      "x-forwarded-for",
+    ]);
+    expect(auth.options.rateLimit?.enabled).toBe(true);
+
+    // Better Auth's built-in /sign-in rule allows 3 requests per 10s window per IP.
+    for (let i = 0; i < 3; i++) {
+      const res = await auth.handler(
+        new Request("http://localhost:3000/api/auth/sign-in/email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-vercel-forwarded-for": "203.0.113.55",
+          },
+          body: JSON.stringify({
+            email: "nobody@example.com",
+            password: "wrong-password-123",
+          }),
+        }),
+      );
+      expect(res.status).not.toBe(429);
+    }
+
+    const blockedRes = await auth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vercel-forwarded-for": "203.0.113.55",
+        },
+        body: JSON.stringify({
+          email: "nobody@example.com",
+          password: "wrong-password-123",
+        }),
+      }),
+    );
+    expect(blockedRes.status).toBe(429);
+
+    const rows = await db.select().from(rateLimits);
+    expect(rows.some((r) => r.key.startsWith("203.0.113.55|"))).toBe(true);
   });
 });

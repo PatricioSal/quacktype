@@ -1,9 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { drizzle } from "drizzle-orm/neon-serverless";
+import type { AppDatabase } from "@/db";
+import { schema } from "@/db/schema";
 import {
   EMAIL_PASSWORD_CONFIG,
   USER_ADDITIONAL_FIELDS,
   buildSocialProviders,
   buildTrustedOrigins,
+  createAuthInstance,
+  getExpiredSessionCookieHeaders,
   normalizeOriginUrl,
   resolveAuthBaseUrl,
   resolveInitialDisplayName,
@@ -223,5 +228,60 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
       "https://typing-game-git-main.vercel.app",
       "https://typing-game-abc123.vercel.app",
     ]);
+  });
+
+  it("missing BETTER_AUTH_SECRET throws outside test", () => {
+    const db = drizzle.mock({ schema }) as unknown as AppDatabase;
+    try {
+      vi.stubEnv("NODE_ENV", "production");
+
+      expect(() => createAuthInstance({}, db)).toThrow(
+        /BETTER_AUTH_SECRET/,
+      );
+      expect(() =>
+        createAuthInstance({ BETTER_AUTH_SECRET: "   " }, db),
+      ).toThrow(/BETTER_AUTH_SECRET/);
+      expect(() =>
+        createAuthInstance({ BETTER_AUTH_SECRET: "short-secret-31-characters-long" }, db),
+      ).toThrow(/BETTER_AUTH_SECRET/);
+
+      const validSecret = "a".repeat(32);
+      const auth = createAuthInstance(
+        { BETTER_AUTH_SECRET: validSecret },
+        db,
+      );
+      expect(auth.options.advanced?.ipAddress?.ipAddressHeaders).toEqual([
+        "x-vercel-forwarded-for",
+        "x-real-ip",
+        "x-forwarded-for",
+      ]);
+      expect(auth.options.rateLimit?.enabled).toBe(true);
+      expect(typeof auth.options.rateLimit?.customStorage?.consume).toBe(
+        "function",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reads Better Auth cookie prefix/names and builds expired Set-Cookie headers for base and __Secure- variants", () => {
+    const headers = getExpiredSessionCookieHeaders({});
+    expect(headers).toHaveLength(4);
+    expect(headers).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^better-auth\.session_token=;.*Max-Age=0;.*Path=\/;.*HttpOnly;.*SameSite=Lax$/i,
+        ),
+        expect.stringMatching(
+          /^better-auth\.session_data=;.*Max-Age=0;.*Path=\/;.*HttpOnly;.*SameSite=Lax$/i,
+        ),
+        expect.stringMatching(
+          /^__Secure-better-auth\.session_token=;.*Max-Age=0;.*Path=\/;.*HttpOnly;.*SameSite=Lax;.*Secure$/i,
+        ),
+        expect.stringMatching(
+          /^__Secure-better-auth\.session_data=;.*Max-Age=0;.*Path=\/;.*HttpOnly;.*SameSite=Lax;.*Secure$/i,
+        ),
+      ]),
+    );
   });
 });

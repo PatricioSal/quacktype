@@ -4,8 +4,9 @@ import {
   getInternalSettlementSecret,
   handleMultiplayerSettlement,
 } from "@/lib/multiplayer-settlement-service";
+import { withRouteErrorBoundary } from "@/lib/route-boundary";
 
-export async function POST(request: Request): Promise<Response> {
+export const POST = withRouteErrorBoundary(async (request: Request) => {
   const rawBody = await request.text();
   const timestampHeader = request.headers.get("x-timestamp");
   const signatureHeader = request.headers.get("x-signature");
@@ -28,4 +29,4 @@ export async function POST(request: Request): Promise<Response> {
       "Cache-Control": "no-store",
     },
   });
-}
+});

@@ -93,7 +93,7 @@ async function seedUser(
 }
 
 describe("getSinglePlayerSigningSecret", () => {
-  it("prefers SINGLEPLAYER_SIGNING_SECRET, falls back to BETTER_AUTH_SECRET, and returns null when neither is set", () => {
+  it("signing secret has no fallback", () => {
     expect(
       getSinglePlayerSigningSecret({
         SINGLEPLAYER_SIGNING_SECRET: "  primary-secret  ",
@@ -105,8 +105,15 @@ describe("getSinglePlayerSigningSecret", () => {
       getSinglePlayerSigningSecret({
         SINGLEPLAYER_SIGNING_SECRET: "   ",
         BETTER_AUTH_SECRET: "  fallback-secret  ",
+        REALTIME_JWT_SECRET: "realtime-secret",
       }),
-    ).toBe("fallback-secret");
+    ).toBeNull();
+
+    expect(
+      getSinglePlayerSigningSecret({
+        BETTER_AUTH_SECRET: "better-auth-secret",
+      }),
+    ).toBeNull();
 
     expect(getSinglePlayerSigningSecret({})).toBeNull();
   });

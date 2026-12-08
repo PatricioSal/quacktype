@@ -61,14 +61,7 @@ export function getSinglePlayerSigningSecret(
   env: SinglePlayerSigningEnv = process.env,
 ): string | null {
   const dedicated = env.SINGLEPLAYER_SIGNING_SECRET?.trim();
-  if (dedicated) {
-    return dedicated;
-  }
-  const fallback = env.BETTER_AUTH_SECRET?.trim();
-  if (fallback) {
-    return fallback;
-  }
-  return null;
+  return dedicated ? dedicated : null;
 }
 
 function defaultGenerateSeed(): number {

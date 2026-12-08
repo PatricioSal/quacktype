@@ -9,6 +9,7 @@ import type {
   VisualSettings,
 } from "@typing-game/shared";
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -186,6 +187,16 @@ export const recentMatches = pgTable(
   ],
 );
 
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull(),
+    lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+  },
+  (table) => [index("idx_rate_limits_last_request").on(table.lastRequest)],
+);
+
 export const schema = {
   users,
   sessions,
@@ -195,6 +206,7 @@ export const schema = {
   userStats,
   leaderboardEntries,
   recentMatches,
+  rateLimits,
 };
 
 export const BETTER_AUTH_SCHEMA = {
