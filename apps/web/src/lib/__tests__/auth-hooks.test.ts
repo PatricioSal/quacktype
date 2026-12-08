@@ -96,11 +96,11 @@ describe("Better Auth databaseHooks.user.create.before (PGlite + Drizzle)", () =
       role: "user",
     });
 
-    // 2. Unusable name + unusable email local-part falls back to "Player"
+    // 2. Unusable name falls back to "Player", never email local-part
     const secondResult = await beforeHook!({
       id: "user-hook-2",
       name: "!!!",
-      email: "!@example.com",
+      email: "private.user@example.com",
       emailVerified: false,
       image: null,
       createdAt: now,

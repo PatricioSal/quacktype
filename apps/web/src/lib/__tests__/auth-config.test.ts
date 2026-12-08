@@ -123,14 +123,19 @@ describe("Better Auth configuration & graceful unconfigured fallback", () => {
     });
   });
 
-  it("derives safe initial display names from OAuth name or email fallback", () => {
+  it("derives safe initial display names from OAuth name or falls back to Player (never email)", () => {
     expect(resolveInitialDisplayName("Ada Lovelace", "ada@example.com")).toBe(
       "Ada Lovelace",
     );
     expect(resolveInitialDisplayName("", "swift_typer@example.com")).toBe(
-      "swift_typer",
+      "Player",
     );
-    expect(resolveInitialDisplayName("!!!", "!@example.com")).toBe("Player");
+    expect(resolveInitialDisplayName("!!!", "private.user@example.com")).toBe(
+      "Player",
+    );
+    expect(resolveInitialDisplayName("日本語", "secret.name@example.com")).toBe(
+      "Player",
+    );
     expect(
       resolveInitialDisplayName(
         "VeryLongOAuthDisplayNameThatExceedsTwentyChars",

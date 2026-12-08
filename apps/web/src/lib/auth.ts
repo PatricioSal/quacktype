@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb, isStaticTestMode, type AppDatabase } from "../db";
 import { BETTER_AUTH_SCHEMA } from "../db/schema";
+import { DEFAULT_PLAYER_DISPLAY_NAME } from "./display-name";
 
 export type AuthEnv = {
   BETTER_AUTH_SECRET?: string;
@@ -91,16 +92,12 @@ function sanitizeDisplayNameCandidate(raw: string | null | undefined): string {
 
 export function resolveInitialDisplayName(
   name?: string | null,
-  email?: string | null,
+  _email?: string | null,
 ): string {
   const fromName = sanitizeDisplayNameCandidate(name);
   if (fromName) return fromName;
 
-  const emailLocalPart = email?.split("@")[0];
-  const fromEmail = sanitizeDisplayNameCandidate(emailLocalPart);
-  if (fromEmail) return fromEmail;
-
-  return "Player";
+  return DEFAULT_PLAYER_DISPLAY_NAME;
 }
 
 export function normalizeOriginUrl(raw?: string | null): string | undefined {
@@ -190,8 +187,7 @@ export function createAuthInstance(
               data: {
                 ...user,
                 displayName:
-                  existingDisplayName ||
-                  resolveInitialDisplayName(user.name, user.email),
+                  existingDisplayName || resolveInitialDisplayName(user.name),
                 plan: "free",
                 role: "user",
               },
