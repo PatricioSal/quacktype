@@ -13,6 +13,31 @@ export { LobbyDirectoryDO, RoomDO };
 
 const MAX_ROOM_CODE_ATTEMPTS = 5;
 
+function parseAllowedOrigins(env: RealtimeEnv): string[] | null {
+  const configured = env.REALTIME_ALLOWED_ORIGINS?.trim();
+  if (!configured) {
+    return null;
+  }
+
+  const allowedOrigins = configured
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+
+  return allowedOrigins.length > 0 ? allowedOrigins : null;
+}
+
+function isOriginAllowed(
+  request: Request,
+  allowedOrigins: readonly string[] | null,
+): boolean {
+  if (!allowedOrigins || allowedOrigins.includes("*")) {
+    return true;
+  }
+  const requestOrigin = request.headers.get("Origin");
+  return Boolean(requestOrigin && allowedOrigins.includes(requestOrigin));
+}
+
 function resolveCorsHeaders(
   request: Request,
   env: RealtimeEnv,
@@ -23,18 +48,8 @@ function resolveCorsHeaders(
     "Access-Control-Max-Age": "86400",
   };
 
-  const configured = env.REALTIME_ALLOWED_ORIGINS?.trim();
-  if (!configured) {
-    baseHeaders["Access-Control-Allow-Origin"] = "*";
-    return baseHeaders;
-  }
-
-  const allowedOrigins = configured
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
-
-  if (allowedOrigins.includes("*")) {
+  const allowedOrigins = parseAllowedOrigins(env);
+  if (!allowedOrigins || allowedOrigins.includes("*")) {
     baseHeaders["Access-Control-Allow-Origin"] = "*";
     return baseHeaders;
   }
@@ -209,6 +224,17 @@ export default {
           Response.json(
             { code: "UPGRADE_REQUIRED", message: "WebSocket upgrade required" },
             { status: 426 },
+          ),
+          corsHeaders,
+        );
+      }
+
+      const allowedOrigins = parseAllowedOrigins(env);
+      if (!isOriginAllowed(request, allowedOrigins)) {
+        return withCors(
+          Response.json(
+            { code: "FORBIDDEN_ORIGIN", message: "Origin not allowed" },
+            { status: 403 },
           ),
           corsHeaders,
         );

@@ -1285,9 +1285,135 @@ describe("MultiplayerRoom", () => {
       ws.simulateClose(WS_CLOSE_CODES.RATE_LIMITED, "Rate limit exceeded");
     });
     expect(screen.getByText("Rate limit exceeded")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Rate limit exceeded" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(sockets).toHaveLength(1);
+  });
+
+  it("caps reconnect attempts at 3 when sockets open and immediately drop (1006) without room_snapshot, and respects selfPlayer.isGuest on podium", async () => {
+    vi.useFakeTimers();
+
+    // Signed-in user whose /api/realtime/token fails -> joins as guest -> podium still sees isGuestUser=true
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-fallback",
+        email: "fallback@example.com",
+        displayName: "FallbackUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/preferences") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+            customPresets: [],
+            displayName: "FallbackUser",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/api/realtime/token") {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sockets: MockWebSocket[] = [];
+    renderRoom("AB2C3D", { sockets });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sockets).toHaveLength(1);
+
+    // Finish a race as fallback guest (user !== null, selfPlayer.isGuest === true)
+    const wsInitial = sockets[0]!;
+    const guestSelf = makePlayer({
+      playerId: "guest:hashed-fallback-id",
+      displayName: "Guest-Fallback",
+      isGuest: true,
+      isHost: true,
+    });
+
+    act(() => {
+      wsInitial.simulateOpen();
+      wsInitial.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({
+          players: [guestSelf],
+          selfPlayerId: guestSelf.playerId,
+        }),
+      });
+      wsInitial.simulateMessage({
+        type: "race_finished",
+        matchId: "match-fallback",
+        isRanked: false,
+        podiumEndsAt: null,
+        results: [
+          {
+            ...guestSelf,
+            status: "finished",
+            placement: 1,
+            wpmTenths: 800,
+            accuracyBps: 9800,
+            durationMs: 12_000,
+          },
+        ],
+      });
+    });
+
+    const podium = screen.getByTestId("multiplayer-podium");
+    expect(
+      within(podium).getByText(
+        /sign in to save your personal best to the global leaderboard/i,
+      ),
+    ).toBeInTheDocument();
+
+    // Now simulate post-upgrade 1006 drops without ever receiving room_snapshot on retries
+    act(() => {
+      wsInitial.simulateClose(1006, "Drop 0");
+    });
+
+    for (const [idx, delayMs] of [500, 1500, 3500].entries()) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(delayMs);
+      });
+      expect(sockets).toHaveLength(idx + 2);
+      const retryWs = sockets[idx + 1]!;
+      act(() => {
+        retryWs.simulateOpen();
+        retryWs.simulateClose(1006, `Immediate drop ${idx + 1}`);
+      });
+    }
+
+    // Must terminate with CONNECTION_LOST (<h2>, not <h1>) and schedule no 4th retry
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: /lost connection to the race room/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(sockets).toHaveLength(4);
   });
 });

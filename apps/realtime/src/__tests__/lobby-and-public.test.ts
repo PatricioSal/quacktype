@@ -477,12 +477,14 @@ describe("LobbyDirectoryDO & Public Matchmaking", () => {
 
     const p3 = await joinAsGuest(roomCode, "pub-3", "PublicThree");
     expect(
-      p3.snapshot.players.find((p) => p.playerId === "guest:pub-3")?.role,
+      p3.snapshot.players.find((p) => p.playerId === p3.snapshot.selfPlayerId)
+        ?.role,
     ).toBe("racer");
 
     const p4 = await joinAsGuest(roomCode, "pub-4", "PublicFour");
     expect(
-      p4.snapshot.players.find((p) => p.playerId === "guest:pub-4")?.role,
+      p4.snapshot.players.find((p) => p.playerId === p4.snapshot.selfPlayerId)
+        ?.role,
     ).toBe("racer");
     expect(p4.snapshot.countdownEndsAt).not.toBeNull();
     expect(p4.snapshot.countdownEndsAt!).toBeLessThan(restartEndsAt);
@@ -513,7 +515,9 @@ describe("LobbyDirectoryDO & Public Matchmaking", () => {
     // 3rd player joins mid-race as spectator
     const aSpec = await joinAsGuest(matchA.roomCode, "pod-a3", "PodA3");
     expect(
-      aSpec.snapshot.players.find((p) => p.playerId === "guest:pod-a3")?.role,
+      aSpec.snapshot.players.find(
+        (p) => p.playerId === aSpec.snapshot.selfPlayerId,
+      )?.role,
     ).toBe("spectator");
 
     const promptA = generatePrompt(startedA.difficulty, startedA.promptSeed);
@@ -537,8 +541,9 @@ describe("LobbyDirectoryDO & Public Matchmaking", () => {
       (m) => m.room.status === "waiting",
     );
     expect(
-      waitingSnap.room.players.find((p) => p.playerId === "guest:pod-a3")
-        ?.role,
+      waitingSnap.room.players.find(
+        (p) => p.playerId === aSpec.snapshot.selfPlayerId,
+      )?.role,
     ).toBe("racer");
 
     const countdownSnap = await aSpec.client.waitForMessage(
@@ -733,7 +738,7 @@ describe("Pacer Bot room integration & Review Focus #2 (public delisting)", () =
       raceFinished.results.map((r) => [r.playerId, r.placement]),
     ).toEqual([
       ["bot:pacer", 1],
-      ["guest:solo-bot-1", 2],
+      [solo.snapshot.selfPlayerId, 2],
     ]);
   });
 });

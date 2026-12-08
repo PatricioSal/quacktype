@@ -371,10 +371,10 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       (m) => m.room.players.length === 2,
     );
     const p2Entry = transferSnap.room.players.find(
-      (p) => p.playerId === "guest:guest-2",
+      (p) => p.playerId === p2.snapshot.selfPlayerId,
     );
     const p3Entry = transferSnap.room.players.find(
-      (p) => p.playerId === "guest:guest-3",
+      (p) => p.playerId === p3.snapshot.selfPlayerId,
     );
     expect(p2Entry?.isHost).toBe(true);
     expect(p3Entry?.isHost).toBe(false);
@@ -406,7 +406,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     // 3rd client joins while racing -> spectator
     const late = await joinAsGuest(code, "late-3", "Late Spectator");
     const lateSelf = late.snapshot.players.find(
-      (p) => p.playerId === "guest:late-3",
+      (p) => p.playerId === late.snapshot.selfPlayerId,
     );
     expect(lateSelf?.role).toBe("spectator");
 
@@ -457,7 +457,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       (m) => m.room.status === "waiting",
     );
     const promoted = rematchSnap.room.players.find(
-      (p) => p.playerId === "guest:late-3",
+      (p) => p.playerId === late.snapshot.selfPlayerId,
     );
     expect(promoted?.role).toBe("racer");
     expect(promoted?.status).toBe("connected");
@@ -498,7 +498,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       accuracyBps: 9800,
     });
     const prog = await p2.client.waitForMessage("player_progress");
-    expect(prog.playerId).toBe("guest:fin-1");
+    expect(prog.playerId).toBe(p1.snapshot.selfPlayerId);
     expect(prog.completedWords).toBe(5);
 
     // First valid finish
@@ -511,7 +511,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     });
     const p1Finished = await p2.client.waitForMessage(
       "player_finished",
-      (m) => m.playerId === "guest:fin-1",
+      (m) => m.playerId === p1.snapshot.selfPlayerId,
     );
     expect(p1Finished.placement).toBe(1);
     expect(p1Finished.status).toBe("finished");
@@ -532,8 +532,8 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     expect(raceFinished.matchId).toBe(started.matchId);
     expect(raceFinished.isRanked).toBe(true);
     expect(raceFinished.results.map((r) => [r.playerId, r.placement])).toEqual([
-      ["guest:fin-1", 1],
-      ["guest:fin-2", 2],
+      [p1.snapshot.selfPlayerId, 1],
+      [p2.snapshot.selfPlayerId, 2],
     ]);
   });
 
@@ -571,16 +571,19 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       (m) =>
         m.room.players.some(
           (p) =>
-            p.playerId === "guest:grace-2" && p.status === "reconnecting",
+            p.playerId === p2.snapshot.selfPlayerId &&
+            p.status === "reconnecting",
         ),
     );
     expect(reconnectingSnap.room.status).toBe("racing");
 
     // p2 reconnects with same guestId before grace expires -> restored to connected
     const p2Rejoined = await joinAsGuest(code, "grace-2", "GraceRival");
+    expect(p2Rejoined.snapshot.selfPlayerId).toBe(p2.snapshot.selfPlayerId);
     expect(
-      p2Rejoined.snapshot.players.find((p) => p.playerId === "guest:grace-2")
-        ?.status,
+      p2Rejoined.snapshot.players.find(
+        (p) => p.playerId === p2.snapshot.selfPlayerId,
+      )?.status,
     ).toBe("connected");
 
     // Now p2 finishes, while p1 (the host) disconnects and does NOT return
@@ -594,7 +597,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     });
     await p2Rejoined.client.waitForMessage(
       "player_finished",
-      (m) => m.playerId === "guest:grace-2",
+      (m) => m.playerId === p2.snapshot.selfPlayerId,
     );
 
     await p1.client.closeAndWait();
@@ -603,7 +606,8 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       (m) =>
         m.room.players.some(
           (p) =>
-            p.playerId === "guest:grace-1" && p.status === "reconnecting",
+            p.playerId === p1.snapshot.selfPlayerId &&
+            p.status === "reconnecting",
         ),
     );
 
@@ -613,7 +617,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
 
     const dnfMsg = await p2Rejoined.client.waitForMessage(
       "player_finished",
-      (m) => m.playerId === "guest:grace-1",
+      (m) => m.playerId === p1.snapshot.selfPlayerId,
     );
     expect(dnfMsg.status).toBe("dnf");
     expect(dnfMsg.placement).toBeNull();
@@ -621,11 +625,12 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     const raceFinished = await p2Rejoined.client.waitForMessage("race_finished");
     expect(raceFinished.results).toHaveLength(2);
     expect(
-      raceFinished.results.find((r) => r.playerId === "guest:grace-2")
+      raceFinished.results.find((r) => r.playerId === p2.snapshot.selfPlayerId)
         ?.placement,
     ).toBe(1);
     expect(
-      raceFinished.results.find((r) => r.playerId === "guest:grace-1")?.status,
+      raceFinished.results.find((r) => r.playerId === p1.snapshot.selfPlayerId)
+        ?.status,
     ).toBe("dnf");
 
     const finalSnap = await p2Rejoined.client.waitForMessage(
@@ -633,7 +638,7 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       (m) => m.room.status === "finished",
     );
     expect(
-      finalSnap.room.players.find((p) => p.playerId === "guest:grace-2")
+      finalSnap.room.players.find((p) => p.playerId === p2.snapshot.selfPlayerId)
         ?.isHost,
     ).toBe(true);
   });
@@ -690,15 +695,15 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     const p2Dnf = await p1.client.waitForMessage(
       "player_finished",
-      (m) => m.playerId === "guest:max-2",
+      (m) => m.playerId === p2.snapshot.selfPlayerId,
     );
     expect(p2Dnf.status).toBe("dnf");
     expect(p2Dnf.placement).toBeNull();
 
     const finished = await p1.client.waitForMessage("race_finished");
     expect(finished.results.map((r) => [r.playerId, r.status])).toEqual([
-      ["guest:max-1", "finished"],
-      ["guest:max-2", "dnf"],
+      [p1.snapshot.selfPlayerId, "finished"],
+      [p2.snapshot.selfPlayerId, "dnf"],
     ]);
 
     // Trigger IDLE_CLEANUP_MS on finished room without rematch -> closes sockets with 4010
@@ -764,8 +769,9 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     // Host reconnects with the same guestId -> must regain isHost = true and be able to rematch
     const rejoined = await joinAsGuest(code, "solo-host", "SoloHost");
     expect(rejoined.snapshot.status).toBe("finished");
+    expect(rejoined.snapshot.selfPlayerId).toBe(host.snapshot.selfPlayerId);
     const selfPlayer = rejoined.snapshot.players.find(
-      (p) => p.playerId === "guest:solo-host",
+      (p) => p.playerId === host.snapshot.selfPlayerId,
     );
     expect(selfPlayer?.isHost).toBe(true);
 
@@ -775,8 +781,113 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       (m) => m.room.status === "waiting",
     );
     expect(
-      rematchSnap.room.players.find((p) => p.playerId === "guest:solo-host")
-        ?.isHost,
+      rematchSnap.room.players.find(
+        (p) => p.playerId === host.snapshot.selfPlayerId,
+      )?.isHost,
     ).toBe(true);
+  });
+
+  it("hashes guest guestId in room_snapshot and blocks hijacking victim socket or host authority", async () => {
+    const code = await createPrivateRoom("easy");
+    const victimRawGuestId = "victim-secret-uuid-987654321";
+    const victim = await joinAsGuest(code, victimRawGuestId, "VictimHost");
+
+    expect(victim.snapshot.selfPlayerId).toMatch(/^guest:[0-9a-f]{24}$/);
+    expect(victim.snapshot.selfPlayerId).not.toBe(`guest:${victimRawGuestId}`);
+    expect(JSON.stringify(victim.snapshot)).not.toContain(victimRawGuestId);
+
+    // Attacker reads victim's public playerId suffix from room_snapshot and tries to impersonate
+    const leakedSuffix = victim.snapshot.selfPlayerId!.slice("guest:".length);
+    const attacker = await joinAsGuest(code, leakedSuffix, "Attacker");
+
+    expect(JSON.stringify(attacker.snapshot)).not.toContain(victimRawGuestId);
+    expect(attacker.snapshot.selfPlayerId).toMatch(/^guest:[0-9a-f]{24}$/);
+    expect(attacker.snapshot.selfPlayerId).not.toBe(
+      victim.snapshot.selfPlayerId,
+    );
+    expect(attacker.snapshot.players).toHaveLength(2);
+    expect(
+      attacker.snapshot.players.find(
+        (p) => p.playerId === attacker.snapshot.selfPlayerId,
+      )?.isHost,
+    ).toBe(false);
+    expect(
+      attacker.snapshot.players.find(
+        (p) => p.playerId === victim.snapshot.selfPlayerId,
+      )?.isHost,
+    ).toBe(true);
+
+    // Attacker does NOT inherit host authority and cannot hijack host commands
+    attacker.client.send({ type: "set_difficulty", difficulty: "hard" });
+    const forbiddenErr = await attacker.client.waitForMessage("error");
+    expect(forbiddenErr.code).toBe("FORBIDDEN");
+
+    // Victim socket remains open (not superseded) and retains host authority
+    victim.client.send({ type: "set_difficulty", difficulty: "medium" });
+    const mediumSnap = await attacker.client.waitForMessage(
+      "room_snapshot",
+      (m) => m.room.difficulty === "medium",
+    );
+    expect(mediumSnap.room.difficulty).toBe("medium");
+
+    // Legitimate victim reconnect with raw guestId derives the exact same playerId
+    const victimReconnect = await joinAsGuest(
+      code,
+      victimRawGuestId,
+      "VictimHost",
+    );
+    expect(victimReconnect.snapshot.selfPlayerId).toBe(
+      victim.snapshot.selfPlayerId,
+    );
+  });
+
+  it("rejects WebSocket upgrades on GET /rooms/:code/ws with 403 when REALTIME_ALLOWED_ORIGINS excludes Origin", async () => {
+    const code = await createPrivateRoom("easy");
+    const customEnv = {
+      ...env,
+      REALTIME_ALLOWED_ORIGINS:
+        "https://typing.example.com, http://localhost:3000",
+    };
+
+    const missingOriginRes = await worker.fetch(
+      new Request(`https://realtime.test/rooms/${code}/ws`, {
+        headers: { Upgrade: "websocket" },
+      }),
+      customEnv,
+    );
+    expect(missingOriginRes.status).toBe(403);
+
+    const disallowedOriginRes = await worker.fetch(
+      new Request(`https://realtime.test/rooms/${code}/ws`, {
+        headers: {
+          Upgrade: "websocket",
+          Origin: "https://evil.example.com",
+        },
+      }),
+      customEnv,
+    );
+    expect(disallowedOriginRes.status).toBe(403);
+
+    const allowedOriginRes = await worker.fetch(
+      new Request(`https://realtime.test/rooms/${code}/ws`, {
+        headers: {
+          Upgrade: "websocket",
+          Origin: "https://typing.example.com",
+        },
+      }),
+      customEnv,
+    );
+    expect(allowedOriginRes.status).toBe(101);
+    expect(allowedOriginRes.webSocket).toBeTruthy();
+
+    const allowedClient = new TestWsClient(allowedOriginRes.webSocket!);
+    openClients.push(allowedClient);
+    allowedClient.send({
+      type: "hello",
+      guestId: "allowed-origin-guest",
+      displayName: "AllowedOrigin",
+    });
+    const snapMsg = await allowedClient.waitForMessage("room_snapshot");
+    expect(snapMsg.room.roomCode).toBe(code);
   });
 });

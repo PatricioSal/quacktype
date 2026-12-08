@@ -315,6 +315,7 @@ export function MultiplayerRoom({
       switch (msg.type) {
         case "room_snapshot": {
           const snapshot = msg.room;
+          reconnectAttemptsRef.current = 0;
           roomRef.current = snapshot;
           setRoom(snapshot);
           setConnectionState("connected");
@@ -638,7 +639,6 @@ export function MultiplayerRoom({
         if (cancelled) {
           return;
         }
-        reconnectAttemptsRef.current = 0;
         setConnectionState("connected");
         setActionError(null);
         try {
@@ -1234,9 +1234,9 @@ export function MultiplayerRoom({
             <span className="font-mono text-xs uppercase tracking-wider text-[var(--error)]">
               {fatalError.code}
             </span>
-            <h1 className="text-lg font-semibold text-[var(--text)]">
+            <h2 className="text-lg font-semibold text-[var(--text)]">
               {fatalError.message}
-            </h1>
+            </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1347,7 +1347,7 @@ export function MultiplayerRoom({
           selfPlayer={selfPlayer}
           completedSprint={completedSprint}
           sparklinePosition={activeLayout.sparklinePosition}
-          isGuestUser={user === null}
+          isGuestUser={selfPlayer ? selfPlayer.isGuest : user === null}
           onRematch={() => sendWsMessage({ type: "rematch" })}
           onFindNewMatch={() => void handleFindNewMatch()}
           isFindingNewMatch={isFindingNewMatch}

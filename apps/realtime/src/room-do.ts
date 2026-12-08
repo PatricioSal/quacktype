@@ -39,6 +39,18 @@ const MAX_PENDING_SETTLEMENTS = 10;
 const PUBLIC_PODIUM_CLOSED_REASON =
   "Not enough players remaining for another match. Re-queue via Quick Match or start a solo Pacer Bot sprint.";
 const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder();
+
+async function deriveGuestPlayerId(trimmedGuestId: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    textEncoder.encode(`guest:${trimmedGuestId}`),
+  );
+  const hex = Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  return `guest:${hex.slice(0, 24)}`;
+}
 
 const InitRoomPayloadSchema = z.object({
   roomCode: RoomCodeSchema,
@@ -1136,7 +1148,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
         );
         return;
       }
-      playerId = `guest:${trimmedGuestId}`;
+      playerId = await deriveGuestPlayerId(trimmedGuestId);
       displayName = guestName;
       isGuest = true;
     }
