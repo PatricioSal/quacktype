@@ -133,16 +133,56 @@ export function MultiplayerLobby({
       }
     }
 
-    void fetchRooms();
-
     const intervalMs = pollIntervalMs > 0 ? pollIntervalMs : DEFAULT_POLL_INTERVAL_MS;
-    const intervalId = setInterval(() => {
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    function startPolling() {
+      if (cancelled || intervalId !== null) {
+        return;
+      }
+      intervalId = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) {
+          return;
+        }
+        void fetchRooms();
+      }, intervalMs);
+    }
+
+    function stopPolling() {
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (cancelled || typeof document === "undefined") {
+        return;
+      }
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void fetchRooms();
+        stopPolling();
+        startPolling();
+      }
+    }
+
+    if (typeof document === "undefined" || !document.hidden) {
       void fetchRooms();
-    }, intervalMs);
+      startPolling();
+    }
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
 
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      stopPolling();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
     };
   }, [resolvedBaseUrl, pollIntervalMs]);
 

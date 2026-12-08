@@ -9,7 +9,8 @@ import {
   type LeaderboardResponse,
   type MatchMode,
 } from "@typing-game/shared";
-import { signIn, useAuthSession } from "@/lib/auth-client";
+import { useAuthSession } from "@/lib/auth-client";
+import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 
 const DIFFICULTY_OPTIONS: readonly { id: Difficulty; label: string }[] = [
   { id: "easy", label: "Easy" },
@@ -106,6 +107,7 @@ export function LeaderboardView() {
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState<number>(0);
 
   useEffect(() => {
@@ -161,10 +163,12 @@ export function LeaderboardView() {
     };
   }, [difficulty, mode, currentUserId, reloadToken]);
 
-  function handleSocialSignIn(provider: "github" | "google") {
-    void Promise.resolve(signIn.social({ provider })).catch(() => {
-      // Better Auth handles redirect/callback errors.
-    });
+  async function handleSocialSignIn(provider: SocialSignInProvider) {
+    setSignInError(null);
+    const errorMessage = await startSocialSignIn(provider);
+    if (errorMessage) {
+      setSignInError(errorMessage);
+    }
   }
 
   const activeDifficultyLabel = getDifficultyLabel(difficulty);
@@ -280,20 +284,28 @@ export function LeaderboardView() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleSocialSignIn("github")}
+                onClick={() => void handleSocialSignIn("github")}
                 className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 GitHub
               </button>
               <button
                 type="button"
-                onClick={() => handleSocialSignIn("google")}
+                onClick={() => void handleSocialSignIn("google")}
                 className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Google
               </button>
             </div>
           </div>
+          {signInError ? (
+            <p
+              role="alert"
+              className="rounded border border-[var(--error)]/40 bg-[var(--error)]/10 px-2.5 py-1.5 text-xs text-[var(--error)]"
+            >
+              {signInError}
+            </p>
+          ) : null}
           <p className="text-[11px] text-[var(--muted)]">
             13+ (16+ in the EEA/UK) ·{" "}
             <Link

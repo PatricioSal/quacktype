@@ -96,6 +96,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef<string | null>(user?.id ?? null);
   const prevUserIdRef = useRef<string | null>(user?.id ?? null);
   const mutationVersionRef = useRef(0);
+  const inFlightPutRef = useRef<Promise<void> | null>(null);
+  const pendingPutPayloadRef = useRef<PreferencesUpdateRequest | null>(null);
+  const putGenerationRef = useRef(0);
 
   guestRef.current = guest;
   userIdRef.current = user?.id ?? null;
@@ -123,6 +126,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const userId = user?.id ?? null;
     const prevUserId = prevUserIdRef.current;
     prevUserIdRef.current = userId;
+
+    putGenerationRef.current += 1;
+    pendingPutPayloadRef.current = null;
+    inFlightPutRef.current = null;
 
     setServerPlan(null);
     setServerRole(null);
@@ -192,6 +199,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       controller.abort();
+      putGenerationRef.current += 1;
+      pendingPutPayloadRef.current = null;
+      inFlightPutRef.current = null;
     };
   }, [user?.id]);
 
@@ -205,21 +215,73 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     root.dataset.size = visual.fontSize;
   }, [visual.theme, visual.fontFamily, visual.fontSize]);
 
+  const sendPutRequest = useCallback(
+    async (
+      payload: PreferencesUpdateRequest,
+      expectedUserId: string,
+      gen: number,
+    ): Promise<void> => {
+      if (
+        typeof fetch !== "function" ||
+        userIdRef.current !== expectedUserId ||
+        putGenerationRef.current !== gen
+      ) {
+        return;
+      }
+      try {
+        await fetch("/api/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Background sync fails silently; localStorage already holds the latest state.
+      }
+    },
+    [],
+  );
+
+  const runQueuedPuts = useCallback(
+    async (expectedUserId: string, gen: number): Promise<void> => {
+      try {
+        while (
+          pendingPutPayloadRef.current !== null &&
+          userIdRef.current === expectedUserId &&
+          putGenerationRef.current === gen
+        ) {
+          const nextPayload = pendingPutPayloadRef.current;
+          pendingPutPayloadRef.current = null;
+          await sendPutRequest(nextPayload, expectedUserId, gen);
+        }
+      } finally {
+        if (putGenerationRef.current === gen) {
+          inFlightPutRef.current = null;
+        }
+      }
+    },
+    [sendPutRequest],
+  );
+
   const syncPreferencesToServer = useCallback(
     (payload: PreferencesUpdateRequest) => {
-      if (!userIdRef.current || typeof fetch !== "function") {
+      const activeUserId = userIdRef.current;
+      if (!activeUserId || typeof fetch !== "function") {
         return;
       }
 
-      void fetch("/api/preferences", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).catch(() => {
-        // Background sync fails silently; localStorage already holds the latest state.
-      });
+      const gen = putGenerationRef.current;
+      if (inFlightPutRef.current !== null) {
+        pendingPutPayloadRef.current = {
+          ...pendingPutPayloadRef.current,
+          ...payload,
+        };
+        return;
+      }
+
+      pendingPutPayloadRef.current = payload;
+      inFlightPutRef.current = runQueuedPuts(activeUserId, gen);
     },
-    [],
+    [runQueuedPuts],
   );
 
   const updateGuestName = useCallback(
@@ -279,8 +341,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         presetId: "custom",
       });
 
+      const activeUserId = userIdRef.current;
       if (
-        !userIdRef.current ||
+        !activeUserId ||
         !canCustomizeLayoutRef.current ||
         typeof fetch !== "function"
       ) {
@@ -290,40 +353,85 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      try {
-        const response = await fetch("/api/preferences", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activeLayout: normalized }),
-        });
+      const startGen = putGenerationRef.current;
 
-        if (!response.ok) {
-          let message = "Could not save custom layout.";
-          try {
-            const errBody = (await response.json()) as { error?: unknown };
-            if (typeof errBody?.error === "string" && errBody.error.trim()) {
-              message = errBody.error;
-            }
-          } catch {
-            // Fall back to default message if response body is not JSON.
-          }
-          return { ok: false, error: message };
-        }
+      // Discard any older queued preset layout now superseded by this explicit save,
+      // and wait for any in-flight PUT so at most one PUT is ever active at once.
+      if (pendingPutPayloadRef.current?.activeLayout !== undefined) {
+        const { activeLayout: _superseded, ...rest } =
+          pendingPutPayloadRef.current;
+        pendingPutPayloadRef.current =
+          Object.keys(rest).length > 0 ? rest : null;
+      }
 
-        mutationVersionRef.current += 1;
-        layoutRef.current = normalized;
-        setLayout(normalized);
-        saveLayoutConfig(normalized);
+      while (inFlightPutRef.current !== null) {
+        await inFlightPutRef.current;
+      }
 
-        return { ok: true };
-      } catch {
+      if (
+        putGenerationRef.current !== startGen ||
+        userIdRef.current !== activeUserId ||
+        !canCustomizeLayoutRef.current
+      ) {
         return {
           ok: false,
-          error: "Could not save custom layout.",
+          error: "Pro membership required to save custom layouts.",
         };
       }
+
+      const gen = putGenerationRef.current;
+      let result: { ok: boolean; error?: string } = {
+        ok: false,
+        error: "Could not save custom layout.",
+      };
+
+      const saveTask = (async () => {
+        try {
+          const response = await fetch("/api/preferences", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ activeLayout: normalized }),
+          });
+
+          if (!response.ok) {
+            let message = "Could not save custom layout.";
+            try {
+              const errBody = (await response.json()) as { error?: unknown };
+              if (typeof errBody?.error === "string" && errBody.error.trim()) {
+                message = errBody.error;
+              }
+            } catch {
+              // Fall back to default message if response body is not JSON.
+            }
+            result = { ok: false, error: message };
+            return;
+          }
+
+          mutationVersionRef.current += 1;
+          layoutRef.current = normalized;
+          setLayout(normalized);
+          saveLayoutConfig(normalized);
+
+          result = { ok: true };
+        } catch {
+          result = {
+            ok: false,
+            error: "Could not save custom layout.",
+          };
+        }
+      })();
+
+      const chained = saveTask.finally(async () => {
+        if (putGenerationRef.current === gen) {
+          await runQueuedPuts(activeUserId, gen);
+        }
+      });
+      inFlightPutRef.current = chained;
+      await saveTask;
+
+      return result;
     },
-    [],
+    [runQueuedPuts],
   );
 
   const effectiveGuest = useMemo<GuestIdentity>(

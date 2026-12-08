@@ -12,7 +12,7 @@ import {
 import { WpmSparkline } from "./WpmSparkline";
 
 export interface MatchSettlementStatus {
-  status: "saving" | "saved" | "error";
+  status: "saving" | "saved" | "error" | "unranked";
   isNewPersonalBest?: boolean;
   isRanked?: boolean;
   flagged?: boolean;
@@ -95,12 +95,16 @@ export function MatchResults({
         <div className="flex flex-wrap items-center gap-2.5">
           <span
             className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-              summary.metrics.isLeaderboardEligible
-                ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
-                : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
+              settlement?.status === "unranked"
+                ? "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
+                : summary.metrics.isLeaderboardEligible
+                  ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
+                  : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
             }`}
           >
-            {formatEligibilityLabel(summary.metrics)}
+            {settlement?.status === "unranked"
+              ? "Unranked (local only)"
+              : formatEligibilityLabel(summary.metrics)}
           </span>
 
           {/* First focusable element so Tab + Enter from the focused summary triggers Next Sprint. */}
@@ -237,7 +241,7 @@ export function MatchResults({
           data-testid="settlement-status"
           data-settlement-status={settlement.status}
           className={
-            settlement.status === "error"
+            settlement.status === "error" || settlement.status === "unranked"
               ? "rounded-lg border border-[var(--error)]/30 bg-[var(--error)]/5 px-4 py-2.5 text-xs font-medium text-[var(--error)]"
               : settlement.status === "saved" && settlement.isNewPersonalBest
                 ? "rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs font-semibold text-[var(--accent)]"
@@ -248,11 +252,13 @@ export function MatchResults({
             ? "Saving sprint to your profile…"
             : settlement.status === "error"
               ? "Could not save sprint to your profile."
-              : settlement.isNewPersonalBest
-                ? "New Personal Best!"
-                : settlement.isRanked === false || settlement.flagged
-                  ? "Unranked — saved to history"
-                  : "Saved to Profile"}
+              : settlement.status === "unranked"
+                ? "Unranked — local only (ranked session unavailable)."
+                : settlement.isNewPersonalBest
+                  ? "New Personal Best!"
+                  : settlement.isRanked === false || settlement.flagged
+                    ? "Unranked — saved to history"
+                    : "Saved to Profile"}
         </div>
       ) : (
         <div

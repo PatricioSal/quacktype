@@ -305,4 +305,91 @@ describe("MultiplayerLobby", () => {
       screen.getByRole("button", { name: /create private room/i }),
     ).toBeDisabled();
   });
+
+  it("pauses polling while document.hidden is true and fetches immediately when becoming visible", async () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      Document.prototype,
+      "hidden",
+    );
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden,
+    });
+
+    try {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse(makePublicRoomsResponse([])))
+        .mockResolvedValueOnce(
+          jsonResponse(
+            makePublicRoomsResponse([
+              {
+                roomCode: "VS789A",
+                difficulty: "hard",
+                playerCount: 2,
+                maxPlayers: 4,
+                status: "waiting",
+                createdAt: 1700000010000,
+              },
+            ]),
+          ),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse(
+            makePublicRoomsResponse([
+              {
+                roomCode: "VS789A",
+                difficulty: "hard",
+                playerCount: 3,
+                maxPlayers: 4,
+                status: "waiting",
+                createdAt: 1700000015000,
+              },
+            ]),
+          ),
+        );
+
+      render(
+        <MultiplayerLobby realtimeBaseUrl={BASE_URL} pollIntervalMs={5_000} />,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Hide tab and advance multiple poll intervals -> no polls should fire.
+      hidden = true;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Show tab -> immediate fetch fires, and normal polling resumes.
+      hidden = false;
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("VS789A")).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("3 / 4")).toBeInTheDocument();
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(document, "hidden", originalDescriptor);
+      } else {
+        delete (document as unknown as { hidden?: boolean }).hidden;
+      }
+    }
+  });
 });

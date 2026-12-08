@@ -475,4 +475,20 @@ describe("ProfileView", () => {
     expect(screen.getByText("AdaLovelace")).toBeInTheDocument();
     expect(signOutMock).not.toHaveBeenCalled();
   });
+
+  it("shows an error alert when guest social sign-in resolves {error}", async () => {
+    signInSocialMock.mockResolvedValueOnce({
+      error: { message: "OAuth sign-in rejected" },
+    });
+
+    render(<ProfileView />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /continue with github/i }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("OAuth sign-in rejected");
+    expect(signInSocialMock).toHaveBeenCalledWith({ provider: "github" });
+  });
 });

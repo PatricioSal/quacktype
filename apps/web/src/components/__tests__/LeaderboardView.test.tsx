@@ -360,4 +360,22 @@ describe("LeaderboardView", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(await screen.findByText("RecoveredPlayer")).toBeInTheDocument();
   });
+
+  it("leaderboard sign-in shows error when signIn.social resolves {error}", async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockFetchJson(makeLeaderboardResponse()),
+    );
+    signInSocialMock.mockResolvedValueOnce({
+      error: { message: "OAuth provider is disabled" },
+    });
+
+    render(<LeaderboardView />);
+
+    await screen.findByText("AdaLovelace");
+    fireEvent.click(screen.getByRole("button", { name: /^github$/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("OAuth provider is disabled");
+    expect(signInSocialMock).toHaveBeenCalledWith({ provider: "github" });
+  });
 });

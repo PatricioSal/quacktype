@@ -437,10 +437,21 @@ describe("PreferencesProvider", () => {
 
     act(() => {
       screen.getByRole("button", { name: "Set Nord" }).click();
-      screen.getByRole("button", { name: "Select Arena" }).click();
-      screen.getByRole("button", { name: "Rename Guest" }).click();
+    });
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(1);
     });
 
+    act(() => {
+      screen.getByRole("button", { name: "Select Arena" }).click();
+    });
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(2);
+    });
+
+    act(() => {
+      screen.getByRole("button", { name: "Rename Guest" }).click();
+    });
     await waitFor(() => {
       expect(putPayloads).toHaveLength(3);
     });
@@ -616,5 +627,144 @@ describe("PreferencesProvider", () => {
     expect(screen.getByTestId("theme")).toHaveTextContent("paper");
     expect(screen.getByTestId("plan")).toHaveTextContent("free");
     expect(screen.getByTestId("can-customize")).toHaveTextContent("false");
+  });
+
+  it("rapid toggles send at most 2 PUTs and the last one contains the final state", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-rapid-toggles",
+        email: "rapid@example.com",
+        displayName: "RapidUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const putPayloads: Record<string, unknown>[] = [];
+    const resolvePuts: Array<(res: Response) => void> = [];
+    let inFlightPuts = 0;
+    let maxInFlightPuts = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/preferences" && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              visualSettings: DEFAULT_VISUAL_SETTINGS,
+              activeLayout: DEFAULT_LAYOUT_CONFIG,
+              displayName: "RapidUser",
+              plan: "free",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url === "/api/preferences" && method === "PUT") {
+        inFlightPuts += 1;
+        maxInFlightPuts = Math.max(maxInFlightPuts, inFlightPuts);
+        putPayloads.push(
+          JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        );
+        return new Promise<Response>((resolve) => {
+          resolvePuts.push((res) => {
+            inFlightPuts -= 1;
+            resolve(res);
+          });
+        });
+      }
+
+      return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+    });
+
+    function RapidToggleHarness() {
+      const { updateVisual } = usePreferences();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            updateVisual({ theme: "nord" });
+            updateVisual({ fontFamily: "fira-code" });
+            updateVisual({ fontSize: "lg" });
+            updateVisual({ soundEnabled: true, smoothCaret: false });
+          }}
+        >
+          Trigger Rapid Toggles
+        </button>
+      );
+    }
+
+    render(
+      <PreferencesProvider>
+        <RapidToggleHarness />
+      </PreferencesProvider>,
+    );
+
+    await waitFor(() => {
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "/api/preferences",
+        expect.objectContaining({ method: "GET" }),
+      );
+    });
+
+    act(() => {
+      screen.getByRole("button", { name: "Trigger Rapid Toggles" }).click();
+    });
+
+    // Only the first PUT should be in flight; the remaining rapid toggles collapse into 1 queued snapshot.
+    expect(putPayloads).toHaveLength(1);
+    expect(maxInFlightPuts).toBe(1);
+
+    await act(async () => {
+      resolvePuts[0]?.(
+        new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: DEFAULT_LAYOUT_CONFIG,
+            displayName: "RapidUser",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(2);
+    });
+
+    await act(async () => {
+      resolvePuts[1]?.(
+        new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: DEFAULT_LAYOUT_CONFIG,
+            displayName: "RapidUser",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    expect(putPayloads.length).toBeLessThanOrEqual(2);
+    expect(maxInFlightPuts).toBe(1);
+    expect(putPayloads[putPayloads.length - 1]).toEqual({
+      visualSettings: expect.objectContaining({
+        theme: "nord",
+        fontFamily: "fira-code",
+        fontSize: "lg",
+        soundEnabled: true,
+        smoothCaret: false,
+      }),
+    });
   });
 });

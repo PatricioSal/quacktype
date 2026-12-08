@@ -587,9 +587,18 @@ describe("TypingArena", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
+      if (url === "/api/singleplayer/begin") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        expect(body.token).toBe("signed-token-abc");
+        return new Response(
+          JSON.stringify({ beginToken: "signed-begin-abc" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url === "/api/singleplayer/finish") {
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
         expect(body.token).toBe("signed-token-abc");
+        expect(body.beginToken).toBe("signed-begin-abc");
         expect(body.correctChars).toBe(serverPrompt.text.length);
         expect(body.totalTypedChars).toBe(serverPrompt.text.length);
         return new Response(
@@ -650,5 +659,619 @@ describe("TypingArena", () => {
       "/api/singleplayer/finish",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it("signed-in keystrokes before session load are ignored, then accepted", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-gated",
+        email: "gated@example.com",
+        displayName: "GatedUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const serverSeed = 246810;
+    const serverPrompt = generatePrompt("easy", serverSeed);
+    const sessionId = "22222222-2222-4222-8222-222222222222";
+
+    let resolveStart!: (res: Response) => void;
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url === "/api/preferences") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                visualSettings: {
+                  theme: "obsidian",
+                  fontFamily: "jetbrains-mono",
+                  fontSize: "md",
+                  caretStyle: "bar",
+                  smoothCaret: true,
+                  showLiveWpm: true,
+                  showLiveAccuracy: true,
+                  soundEnabled: false,
+                },
+                activeLayout: {
+                  presetId: "minimal",
+                  raceTrackPosition: "hidden",
+                  typingBoxWidth: "standard",
+                  sparklinePosition: "bottom",
+                  rivalDisplay: "inline-cursors",
+                  hudDensity: "compact",
+                },
+                displayName: "GatedUser",
+                plan: "free",
+                role: "user",
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url === "/api/singleplayer/start") {
+          return new Promise<Response>((resolve) => {
+            resolveStart = resolve;
+          });
+        }
+        if (url === "/api/singleplayer/begin") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ beginToken: "begin-token-gated" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={12345} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    const input = screen.getByLabelText(/typing sprint input/i);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/singleplayer/start",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+
+    expect(screen.getByText("Preparing ranked sprint…")).toBeInTheDocument();
+
+    // Keystrokes while start session is still loading must be ignored
+    fireEvent.keyDown(input, { key: "a" });
+    fireEvent.keyDown(input, { key: "b" });
+    fireEvent.change(input, { target: { value: "\u200Bc" } });
+
+    expect(arena).toHaveAttribute("data-status", "idle");
+    expect(arena.querySelectorAll('[data-char-state="correct"]')).toHaveLength(0);
+    expect(arena.querySelectorAll('[data-char-state="error"]')).toHaveLength(0);
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      "/api/singleplayer/begin",
+      expect.anything(),
+    );
+
+    await act(async () => {
+      resolveStart(
+        new Response(
+          JSON.stringify({
+            token: "signed-token-gated",
+            sessionId,
+            difficulty: "easy",
+            promptSeed: serverSeed,
+            issuedAt: Date.now(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Preparing ranked sprint…"),
+      ).not.toBeInTheDocument();
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(serverPrompt.text);
+    });
+
+    fireEvent.keyDown(input, { key: serverPrompt.words[0]![0]! });
+    expect(arena).toHaveAttribute("data-status", "running");
+    expect(
+      arena.querySelector('[data-word-index="0"] [data-char-index="0"]'),
+    ).toHaveAttribute("data-char-state", "correct");
+  });
+
+  it("begin is called once on first keystroke and beginToken sent on finish", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-begin-flow",
+        email: "begin@example.com",
+        displayName: "BeginUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const serverSeed = 36912;
+    const serverPrompt = generatePrompt("easy", serverSeed);
+    const sessionId = "33333333-3333-4333-8333-333333333333";
+
+    let resolveBegin!: (res: Response) => void;
+    let beginCallCount = 0;
+    let finishPayload: Record<string, unknown> | null = null;
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url === "/api/preferences") {
+          return new Response(
+            JSON.stringify({
+              visualSettings: {
+                theme: "obsidian",
+                fontFamily: "jetbrains-mono",
+                fontSize: "md",
+                caretStyle: "bar",
+                smoothCaret: true,
+                showLiveWpm: true,
+                showLiveAccuracy: true,
+                soundEnabled: false,
+              },
+              activeLayout: {
+                presetId: "minimal",
+                raceTrackPosition: "hidden",
+                typingBoxWidth: "standard",
+                sparklinePosition: "bottom",
+                rivalDisplay: "inline-cursors",
+                hudDensity: "compact",
+              },
+              displayName: "BeginUser",
+              plan: "free",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url === "/api/singleplayer/start") {
+          return new Response(
+            JSON.stringify({
+              token: "signed-token-begin-test",
+              sessionId,
+              difficulty: "easy",
+              promptSeed: serverSeed,
+              issuedAt: Date.now(),
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url === "/api/singleplayer/begin") {
+          beginCallCount += 1;
+          expect(JSON.parse(String(init?.body ?? "{}"))).toEqual({
+            token: "signed-token-begin-test",
+          });
+          return await new Promise<Response>((resolve) => {
+            resolveBegin = resolve;
+          });
+        }
+        if (url === "/api/singleplayer/finish") {
+          finishPayload = JSON.parse(String(init?.body ?? "{}")) as Record<
+            string,
+            unknown
+          >;
+          return new Response(
+            JSON.stringify({
+              settled: true,
+              alreadySettled: false,
+              matchId: sessionId,
+              isNewPersonalBest: false,
+              isRanked: true,
+              flagged: false,
+              flagReason: null,
+              wpmTenths: 880,
+              grossWpmTenths: 880,
+              accuracyBps: 10_000,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={12345} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    await waitFor(() => {
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(serverPrompt.text);
+    });
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+    // First keystroke triggers POST /api/singleplayer/begin
+    fireEvent.keyDown(input, { key: serverPrompt.text[0]! });
+    expect(beginCallCount).toBe(1);
+
+    // Remaining keystrokes do NOT trigger begin again; finish waits for begin promise
+    for (let i = 1; i < serverPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: serverPrompt.text[i]! });
+    }
+    expect(beginCallCount).toBe(1);
+    expect(arena).toHaveAttribute("data-status", "finished");
+    expect(screen.getByTestId("settlement-status")).toHaveTextContent(
+      /saving sprint/i,
+    );
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      "/api/singleplayer/finish",
+      expect.anything(),
+    );
+
+    await act(async () => {
+      resolveBegin(
+        new Response(JSON.stringify({ beginToken: "signed-begin-token-999" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("settlement-status")).toHaveTextContent(
+        "Saved to Profile",
+      );
+    });
+    expect(finishPayload).toMatchObject({
+      token: "signed-token-begin-test",
+      beginToken: "signed-begin-token-999",
+    });
+  });
+
+  it("allows unranked typing with a clear notice when /api/singleplayer/start fails, without calling begin or finish", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-start-fail",
+        email: "fail@example.com",
+        displayName: "FailUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const fallbackSeed = 44556;
+    const fallbackPrompt = generatePrompt("easy", fallbackSeed);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url === "/api/preferences") {
+          return new Response(
+            JSON.stringify({
+              visualSettings: {
+                theme: "obsidian",
+                fontFamily: "jetbrains-mono",
+                fontSize: "md",
+                caretStyle: "bar",
+                smoothCaret: true,
+                showLiveWpm: true,
+                showLiveAccuracy: true,
+                soundEnabled: false,
+              },
+              activeLayout: {
+                presetId: "minimal",
+                raceTrackPosition: "hidden",
+                typingBoxWidth: "standard",
+                sparklinePosition: "bottom",
+                rivalDisplay: "inline-cursors",
+                hudDensity: "compact",
+              },
+              displayName: "FailUser",
+              plan: "free",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url === "/api/singleplayer/start") {
+          return new Response(JSON.stringify({ error: "SIGNING_NOT_CONFIGURED" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={fallbackSeed} />
+      </PreferencesProvider>,
+    );
+
+    expect(
+      await screen.findByText(/unranked.*local only/i),
+    ).toBeInTheDocument();
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+    for (let i = 0; i < fallbackPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: fallbackPrompt.text[i]! });
+    }
+
+    expect(screen.getByTestId("typing-arena")).toHaveAttribute(
+      "data-status",
+      "finished",
+    );
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      "/api/singleplayer/begin",
+      expect.anything(),
+    );
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      "/api/singleplayer/finish",
+      expect.anything(),
+    );
+    expect(screen.getByTestId("settlement-status")).toHaveTextContent(
+      /unranked/i,
+    );
+  });
+
+  it("shows settlement error banner without calling /finish when /api/singleplayer/begin fails", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-begin-fail",
+        email: "beginfail@example.com",
+        displayName: "BeginFailUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const serverSeed = 66778;
+    const serverPrompt = generatePrompt("easy", serverSeed);
+    const sessionId = "44444444-4444-4444-8444-444444444444";
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url === "/api/preferences") {
+          return new Response(
+            JSON.stringify({
+              visualSettings: {
+                theme: "obsidian",
+                fontFamily: "jetbrains-mono",
+                fontSize: "md",
+                caretStyle: "bar",
+                smoothCaret: true,
+                showLiveWpm: true,
+                showLiveAccuracy: true,
+                soundEnabled: false,
+              },
+              activeLayout: {
+                presetId: "minimal",
+                raceTrackPosition: "hidden",
+                typingBoxWidth: "standard",
+                sparklinePosition: "bottom",
+                rivalDisplay: "inline-cursors",
+                hudDensity: "compact",
+              },
+              displayName: "BeginFailUser",
+              plan: "free",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url === "/api/singleplayer/start") {
+          return new Response(
+            JSON.stringify({
+              token: "signed-token-begin-fail",
+              sessionId,
+              difficulty: "easy",
+              promptSeed: serverSeed,
+              issuedAt: Date.now(),
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url === "/api/singleplayer/begin") {
+          return new Response(JSON.stringify({ error: "TOKEN_EXPIRED" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={12345} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    await waitFor(() => {
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(serverPrompt.text);
+    });
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+    for (let i = 0; i < serverPrompt.text.length; i += 1) {
+      fireEvent.keyDown(input, { key: serverPrompt.text[i]! });
+    }
+
+    await waitFor(() => {
+      expect(screen.getByTestId("settlement-status")).toHaveTextContent(
+        /could not save sprint/i,
+      );
+    });
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      "/api/singleplayer/finish",
+      expect.anything(),
+    );
+  });
+
+  it("refreshes start token older than 23 hours before accepting keystrokes", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-stale-token",
+        email: "stale@example.com",
+        displayName: "StaleUser",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const staleSeed = 11223;
+    const freshSeed = 33445;
+    const freshPrompt = generatePrompt("easy", freshSeed);
+    const staleIssuedAt = Date.now() - 23 * 60 * 60 * 1000 - 10_000;
+    let startCallCount = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (url === "/api/preferences") {
+        return new Response(
+          JSON.stringify({
+            visualSettings: {
+              theme: "obsidian",
+              fontFamily: "jetbrains-mono",
+              fontSize: "md",
+              caretStyle: "bar",
+              smoothCaret: true,
+              showLiveWpm: true,
+              showLiveAccuracy: true,
+              soundEnabled: false,
+            },
+            activeLayout: {
+              presetId: "minimal",
+              raceTrackPosition: "hidden",
+              typingBoxWidth: "standard",
+              sparklinePosition: "bottom",
+              rivalDisplay: "inline-cursors",
+              hudDensity: "compact",
+            },
+            displayName: "StaleUser",
+            plan: "free",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/api/singleplayer/start") {
+        startCallCount += 1;
+        if (startCallCount === 1) {
+          return new Response(
+            JSON.stringify({
+              token: "stale-token-1",
+              sessionId: "55555555-5555-4555-8555-555555555555",
+              difficulty: "easy",
+              promptSeed: staleSeed,
+              issuedAt: staleIssuedAt,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            token: "fresh-token-2",
+            sessionId: "66666666-6666-4666-8666-666666666666",
+            difficulty: "easy",
+            promptSeed: freshSeed,
+            issuedAt: Date.now(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/api/singleplayer/begin") {
+        expect(JSON.parse(String(init?.body ?? "{}"))).toEqual({
+          token: "fresh-token-2",
+        });
+        return new Response(
+          JSON.stringify({ beginToken: "fresh-begin-token" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(
+      <PreferencesProvider>
+        <TypingArena initialSeed={12345} />
+      </PreferencesProvider>,
+    );
+
+    const arena = screen.getByTestId("typing-arena");
+    const stalePrompt = generatePrompt("easy", staleSeed);
+    await waitFor(() => {
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(stalePrompt.text);
+    });
+
+    const input = screen.getByLabelText(/typing sprint input/i);
+    // First keystroke sees >23h stale token: must ignore keystroke and re-fetch
+    fireEvent.keyDown(input, { key: stalePrompt.words[0]![0]! });
+    expect(arena).toHaveAttribute("data-status", "idle");
+
+    await waitFor(() => {
+      expect(startCallCount).toBe(2);
+      const renderedWords = Array.from(
+        arena.querySelectorAll("[data-word-index]"),
+      ).map((el) => el.textContent);
+      expect(renderedWords.join(" ")).toBe(freshPrompt.text);
+    });
+
+    fireEvent.keyDown(input, { key: freshPrompt.words[0]![0]! });
+    expect(arena).toHaveAttribute("data-status", "running");
   });
 });
