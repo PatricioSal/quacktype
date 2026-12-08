@@ -144,7 +144,7 @@ Standardized formulas (1 word = 5 characters):
   - `hudDensity`: `'compact' | 'standard' | 'detailed'`
 - **Entitlement Boundary (Free vs. Future Pro):**
   - **Free tier (`plan === 'free'` or Guest):** Can select between 2 built-in presets (`minimal` and `arena`).
-  - **Pro tier (`plan === 'pro'`):** Unlocks the full Layout Customizer (independent control over every `LayoutConfig` field) and can save up to **5 named custom presets** in `user_preferences.custom_presets`.
+  - **Pro tier (`plan === 'pro'`):** Unlocks the full Layout Customizer (independent control over every `LayoutConfig` field) and persists `activeLayout` custom configurations (`presetId: 'custom'`). *(Spec note: saving multiple named custom presets via `custom_presets` / `customPresets` is deferred to post-v1; the column was dropped in Drizzle migration `0002_*`.)*
   - **Live Preview Sandbox (Portfolio UX):** Any guest or free user can open the Layout Customizer in **"Preview Pro Layout"** mode to interactively rearrange panels and test the layout live in the browser; attempting to **Save** enforces the server-side entitlement check (`403 PRO_REQUIRED`) and displays a clean *"Pro Layout — Coming Soon"* modal (ready to wire to Stripe Checkout in Phase 2).
 
 ---
@@ -200,7 +200,7 @@ All tables use Drizzle ORM with explicit migrations.
    - `user_id` (text PK, FK → `users.id` ON DELETE CASCADE)
    - `visual_settings` (JSONB, validated against `VisualSettingsSchema`)
    - `active_layout` (JSONB, validated against `LayoutConfigSchema`)
-   - `custom_presets` (JSONB array, max 5 items; server rejects writes if `users.plan !== 'pro'`)
+   - *(Note: `custom_presets` was dropped in migration `0002_*`; named custom presets are deferred to post-v1.)*
    - `updated_at` (timestamp)
 3. **`user_stats`** (Constant-size lifetime rollup — 1 row per user):
    - `user_id` (text PK, FK → `users.id` ON DELETE CASCADE)

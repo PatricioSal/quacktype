@@ -3,6 +3,7 @@ import {
   signRealtimeJwt,
   type RealtimeTokenResponse,
 } from "@typing-game/shared";
+import { resolveDisplayName } from "./display-name";
 import type { AuthenticatedUser } from "./session";
 
 export type RealtimeJwtEnv = Readonly<Record<string, string | undefined>>;
@@ -46,7 +47,7 @@ export async function handleRealtimeTokenRequest(
   const token = await signRealtimeJwt(
     {
       sub: deps.session.id,
-      name: deps.session.displayName,
+      name: resolveDisplayName(deps.session.displayName),
       isGuest: false,
       plan: deps.session.plan,
       role: deps.session.role,

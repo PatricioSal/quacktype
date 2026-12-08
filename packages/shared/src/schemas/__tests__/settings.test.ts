@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
+import * as SettingsExports from "../settings";
 import {
   BUILT_IN_LAYOUT_PRESETS,
   CaretStyleSchema,
-  CustomLayoutPresetSchema,
-  CustomPresetsArraySchema,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
   DisplayNameSchema,
@@ -117,30 +116,9 @@ describe("LayoutConfigSchema and presets", () => {
     expect(LayoutConfigSchema.parse(DEFAULT_LAYOUT_CONFIG)).toEqual(minimal);
   });
 
-  it("accepts up to 5 custom presets and rejects 6", () => {
-    const makePreset = (index: number) =>
-      CustomLayoutPresetSchema.parse({
-        name: `Preset ${index}`,
-        config: {
-          ...DEFAULT_LAYOUT_CONFIG,
-          presetId: "custom",
-        },
-      });
-
-    const fivePresets = Array.from({ length: 5 }, (_, i) => makePreset(i + 1));
-    expect(CustomPresetsArraySchema.parse(fivePresets)).toHaveLength(5);
-
-    const sixPresets = Array.from({ length: 6 }, (_, i) => makePreset(i + 1));
-    expect(CustomPresetsArraySchema.safeParse(sixPresets).success).toBe(false);
-  });
-
-  it("rejects custom preset with blank name", () => {
-    expect(
-      CustomLayoutPresetSchema.safeParse({
-        name: "   ",
-        config: { ...DEFAULT_LAYOUT_CONFIG, presetId: "custom" },
-      }).success,
-    ).toBe(false);
+  it("omits deferred CustomLayoutPresetSchema and CustomPresetsArraySchema", () => {
+    expect("CustomLayoutPresetSchema" in SettingsExports).toBe(false);
+    expect("CustomPresetsArraySchema" in SettingsExports).toBe(false);
   });
 });
 

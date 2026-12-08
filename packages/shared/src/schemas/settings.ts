@@ -157,16 +157,6 @@ export const BUILT_IN_LAYOUT_PRESETS: Record<"minimal" | "arena", LayoutConfig> 
 export const DEFAULT_LAYOUT_CONFIG: LayoutConfig =
   BUILT_IN_LAYOUT_PRESETS.minimal;
 
-export const CustomLayoutPresetSchema = z.object({
-  name: z.string().trim().min(1).max(40),
-  config: LayoutConfigSchema,
-});
-export type CustomLayoutPreset = z.infer<typeof CustomLayoutPresetSchema>;
-
-export const CustomPresetsArraySchema = z
-  .array(CustomLayoutPresetSchema)
-  .max(5);
-
 export const DisplayNameSchema = z
   .string()
   .trim()

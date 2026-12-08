@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   InternalSettlementResponseSchema,
   MAX_PLAUSIBLE_WPM_TENTHS,
+  buildSignedSettlementRequest,
   signSettlementPayload,
   type InternalSettlementRequest,
 } from "@typing-game/shared";
@@ -835,6 +836,104 @@ describe("Internal multiplayer settlement service (PGlite real Postgres)", () =>
     expect(bobMatches).toHaveLength(1);
     expect(bobMatches[0]?.id).toBe("mp-partial-users-1:user-bob");
   });
+
+  it("sub-85% multiplayer finisher is recorded unranked, no PB, no win", async () => {
+    const payload = makePayload({
+      matchId: "mp-sub85-1",
+      roomType: "public",
+      difficulty: "medium",
+      humanPlayerCount: 2,
+      pacerBotEnabled: false,
+      results: [
+        {
+          userId: "user-alice",
+          wpmTenths: 1050,
+          grossWpmTenths: 1200,
+          accuracyBps: 8499,
+          durationMs: 17_142,
+          wordsTyped: 30,
+          placement: 1,
+        },
+        {
+          userId: "user-bob",
+          wpmTenths: 920,
+          grossWpmTenths: 950,
+          accuracyBps: 9700,
+          durationMs: 19_565,
+          wordsTyped: 30,
+          placement: 2,
+        },
+      ],
+    });
+    const rawBody = JSON.stringify(payload);
+    const signed = await signSettlementPayload(
+      rawBody,
+      TEST_SECRET,
+      BASE_NOW_MS,
+    );
+
+    const res = await handleMultiplayerSettlement(
+      {
+        rawBody,
+        timestampHeader: signed.timestamp,
+        signatureHeader: signed.signature,
+      },
+      {
+        db,
+        settlementSecret: TEST_SECRET,
+        nowMs: BASE_NOW_MS,
+      },
+    );
+
+    expect(res.status).toBe(200);
+    if (res.status !== 200) throw new Error("Expected 200");
+
+    expect(res.body.results[0]).toEqual({
+      userId: "user-alice",
+      settled: true,
+      alreadySettled: false,
+      isNewPersonalBest: false,
+      isRanked: false,
+      flagged: false,
+      skippedReason: null,
+    });
+    expect(res.body.results[1]).toEqual({
+      userId: "user-bob",
+      settled: true,
+      alreadySettled: false,
+      isNewPersonalBest: true,
+      isRanked: true,
+      flagged: false,
+      skippedReason: null,
+    });
+
+    const [aliceMatch] = await db
+      .select()
+      .from(recentMatches)
+      .where(eq(recentMatches.id, "mp-sub85-1:user-alice"));
+    expect(aliceMatch?.isRanked).toBe(false);
+    expect(aliceMatch?.flagged).toBe(false);
+
+    const [aliceStats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-alice"));
+    expect(aliceStats?.gamesPlayed).toBe(1);
+    expect(aliceStats?.multiplayerWins).toBe(0);
+
+    const alicePbs = await db
+      .select()
+      .from(leaderboardEntries)
+      .where(eq(leaderboardEntries.userId, "user-alice"));
+    expect(alicePbs).toHaveLength(0);
+
+    const bobPbs = await db
+      .select()
+      .from(leaderboardEntries)
+      .where(eq(leaderboardEntries.userId, "user-bob"));
+    expect(bobPbs).toHaveLength(1);
+    expect(bobPbs[0]?.bestWpmTenths).toBe(920);
+  });
 });
 
 describe("POST /api/internal/matches/settle route handler", () => {
@@ -911,6 +1010,45 @@ describe("POST /api/internal/matches/settle route handler", () => {
       .select()
       .from(userStats)
       .where(eq(userStats.userId, "user-alice"));
+    expect(aliceStats?.multiplayerWins).toBe(1);
+  });
+
+  it("contract: buildSignedSettlementRequest passes through POST route handler to 200 with rows written", async () => {
+    process.env.INTERNAL_SETTLEMENT_SECRET = TEST_SECRET;
+
+    const payload = makePayload({
+      matchId: "mp-contract-1",
+      roomType: "public",
+      difficulty: "hard",
+    });
+    const { body, headers } = await buildSignedSettlementRequest(
+      payload,
+      TEST_SECRET,
+      Date.now(),
+    );
+
+    const res = await settleRoutePost(
+      new Request("http://localhost:3000/api/internal/matches/settle", {
+        method: "POST",
+        headers,
+        body,
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const parsed = InternalSettlementResponseSchema.parse(await res.json());
+    expect(parsed.matchId).toBe("mp-contract-1");
+    expect(parsed.settledCount).toBe(2);
+
+    const matches = await db.select().from(recentMatches);
+    expect(matches).toHaveLength(2);
+    const pbs = await db.select().from(leaderboardEntries);
+    expect(pbs).toHaveLength(2);
+    const [aliceStats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-alice"));
+    expect(aliceStats?.gamesPlayed).toBe(1);
     expect(aliceStats?.multiplayerWins).toBe(1);
   });
 

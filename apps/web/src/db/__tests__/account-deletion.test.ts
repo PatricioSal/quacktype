@@ -81,7 +81,6 @@ async function seedFullUser(db: AppDatabase, id: string, label: string) {
     userId: id,
     visualSettings: { ...DEFAULT_VISUAL_SETTINGS },
     activeLayout: { ...DEFAULT_LAYOUT_CONFIG },
-    customPresets: [],
   });
 
   await settleMatchResult(db, {

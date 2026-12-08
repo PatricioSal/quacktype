@@ -354,7 +354,92 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
       .where(eq(userStats.userId, "user-1"));
     expect(stats?.gamesPlayed).toBe(2);
     expect(stats?.multiplayerWins).toBe(0);
-    expect(stats?.totalWordsTyped).toBe(90);
+    expect(stats?.totalWordsTyped).toBe(45);
+    expect(stats?.avgWpmTenths).toBe(1050);
+  });
+
+  it("flagged run leaves avgWpmTenths unchanged", async () => {
+    // 1. Baseline unflagged run: 90.0 WPM, 30 words
+    await settleMatchResult(db, {
+      matchId: "m-clean-before-flag",
+      userId: "user-1",
+      mode: "single",
+      roomType: "solo",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 900,
+      grossWpmTenths: 920,
+      accuracyBps: 9800,
+      durationMs: 20_000,
+      wordsTyped: 30,
+    });
+
+    // 2. Flagged run: 310.0 WPM, 45 words, public 1st place -> should NOT alter avgWpmTenths or totalWordsTyped
+    const flaggedOutcome = await settleMatchResult(db, {
+      matchId: "m-flagged-after-clean",
+      userId: "user-1",
+      mode: "multiplayer",
+      roomType: "public",
+      difficulty: "medium",
+      isRanked: true,
+      wpmTenths: 3100,
+      grossWpmTenths: 3150,
+      accuracyBps: 10_000,
+      durationMs: 8_700,
+      wordsTyped: 45,
+      placement: 1,
+      playerCount: 3,
+      flagged: true,
+      flagReason: "IMPLAUSIBLE_WPM",
+    });
+
+    expect(flaggedOutcome.flagged).toBe(true);
+    expect(flaggedOutcome.isRanked).toBe(false);
+    expect(flaggedOutcome.isNewPersonalBest).toBe(false);
+
+    const matches = await db
+      .select()
+      .from(recentMatches)
+      .where(eq(recentMatches.userId, "user-1"));
+    expect(matches).toHaveLength(2);
+    expect(matches.find((m) => m.id === "m-flagged-after-clean")?.flagged).toBe(
+      true,
+    );
+
+    const [stats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-1"));
+    expect(stats?.gamesPlayed).toBe(2);
+    expect(stats?.multiplayerWins).toBe(0);
+    expect(stats?.totalWordsTyped).toBe(30);
+    expect(stats?.avgWpmTenths).toBe(900);
+
+    // 3. First-ever run flagged -> gamesPlayed=1, totalWordsTyped=0, avgWpmTenths=0
+    await seedUser(db, { id: "user-first-flagged", displayName: "FlaggedFirst" });
+    await settleMatchResult(db, {
+      matchId: "m-first-flagged",
+      userId: "user-first-flagged",
+      mode: "single",
+      roomType: "solo",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 2900,
+      grossWpmTenths: 2950,
+      accuracyBps: 10_000,
+      durationMs: 6_000,
+      wordsTyped: 30,
+      flagged: true,
+      flagReason: "IMPLAUSIBLE_WPM",
+    });
+    const [firstFlaggedStats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-first-flagged"));
+    expect(firstFlaggedStats?.gamesPlayed).toBe(1);
+    expect(firstFlaggedStats?.totalWordsTyped).toBe(0);
+    expect(firstFlaggedStats?.avgWpmTenths).toBe(0);
+    expect(firstFlaggedStats?.multiplayerWins).toBe(0);
   });
 
   it("increments multiplayer_wins ONLY for public ranked unflagged 1st-place multiplayer matches (never private rooms)", async () => {
@@ -851,5 +936,42 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
     // Most recent match comes first
     expect(profile?.recentMatches[0]?.id).toBe("prof-2");
     expect(profile?.recentMatches[1]?.id).toBe("prof-1");
+  });
+
+  it("getLeaderboard and getUserProfile fall back to Player (never email) when user names are blank", async () => {
+    await db.insert(users).values({
+      id: "user-blank-name",
+      name: "   ",
+      email: "secret-email@example.com",
+      displayName: "",
+      image: null,
+      plan: "free",
+    });
+
+    await settleMatchResult(db, {
+      matchId: "blank-name-1",
+      userId: "user-blank-name",
+      mode: "single",
+      roomType: "solo",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 1000,
+      grossWpmTenths: 1020,
+      accuracyBps: 9800,
+      durationMs: 18_000,
+      wordsTyped: 30,
+    });
+
+    const board = await getLeaderboard(db, {
+      difficulty: "easy",
+      mode: "single",
+      limit: 10,
+      currentUserId: "user-blank-name",
+    });
+    expect(board.entries[0]?.displayName).toBe("Player");
+    expect(board.currentUserEntry?.displayName).toBe("Player");
+
+    const profile = await getUserProfile(db, "user-blank-name");
+    expect(profile?.user.displayName).toBe("Player");
   });
 });

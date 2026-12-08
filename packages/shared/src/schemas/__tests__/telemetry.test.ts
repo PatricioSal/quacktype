@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import * as TelemetryExports from "../telemetry";
 import {
   DifficultySchema,
-  MatchResultSchema,
   TelemetrySummarySchema,
   TypingModeSchema,
   WordTimingSchema,
@@ -67,61 +67,7 @@ describe("Telemetry schemas", () => {
     ).toBe(false);
   });
 
-  it("validates MatchResultSchema bounds and rejects negative WPM or accuracyBps > 10000", () => {
-    const validResult = {
-      wpmTenths: 1043,
-      grossWpmTenths: 1080,
-      accuracyBps: 9845,
-      durationMs: 28400,
-      difficulty: "medium",
-      mode: "free_flow",
-    };
-
-    expect(MatchResultSchema.parse(validResult)).toEqual(validResult);
-
-    expect(
-      MatchResultSchema.safeParse({
-        ...validResult,
-        wpmTenths: 0,
-        grossWpmTenths: 0,
-        accuracyBps: 0,
-        durationMs: 0,
-      }).success,
-    ).toBe(true);
-
-    expect(
-      MatchResultSchema.safeParse({
-        ...validResult,
-        accuracyBps: 10000,
-      }).success,
-    ).toBe(true);
-
-    expect(
-      MatchResultSchema.safeParse({
-        ...validResult,
-        wpmTenths: -1,
-      }).success,
-    ).toBe(false);
-
-    expect(
-      MatchResultSchema.safeParse({
-        ...validResult,
-        accuracyBps: 10001,
-      }).success,
-    ).toBe(false);
-
-    expect(
-      MatchResultSchema.safeParse({
-        ...validResult,
-        accuracyBps: -1,
-      }).success,
-    ).toBe(false);
-
-    expect(
-      MatchResultSchema.safeParse({
-        ...validResult,
-        wpmTenths: 104.3,
-      }).success,
-    ).toBe(false);
+  it("omits unused MatchResultSchema", () => {
+    expect("MatchResultSchema" in TelemetryExports).toBe(false);
   });
 });

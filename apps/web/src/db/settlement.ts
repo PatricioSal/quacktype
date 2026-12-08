@@ -19,6 +19,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { AppDatabase } from "./index";
+import { resolveDisplayName } from "../lib/display-name";
 import {
   leaderboardEntries,
   recentMatches,
@@ -55,21 +56,6 @@ export type SettleMatchOutput = {
   flagged: boolean;
   matchId: string;
 };
-
-function resolveDisplayName(
-  displayName: string | null | undefined,
-  name: string | null | undefined,
-): string {
-  const trimmedDisplay = displayName?.trim();
-  if (trimmedDisplay && trimmedDisplay.length > 0) {
-    return trimmedDisplay;
-  }
-  const trimmedName = name?.trim();
-  if (trimmedName && trimmedName.length > 0) {
-    return trimmedName;
-  }
-  return "Player";
-}
 
 export async function settleMatchResult(
   db: AppDatabase,
@@ -131,25 +117,33 @@ export async function settleMatchResult(
     }
 
     // 2. Upsert constant-size user_stats lifetime rollup with incremental running average
+    // Flagged runs count toward gamesPlayed but never skew avgWpmTenths or totalWordsTyped.
+    const statsWordsIncrement = flagged ? 0 : wordsTyped;
+    const initialAvgWpmTenths = flagged ? 0 : input.wpmTenths;
     await tx
       .insert(userStats)
       .values({
         userId: input.userId,
         gamesPlayed: 1,
         multiplayerWins: winIncrement,
-        totalWordsTyped: wordsTyped,
-        avgWpmTenths: input.wpmTenths,
+        totalWordsTyped: statsWordsIncrement,
+        avgWpmTenths: initialAvgWpmTenths,
         updatedAt: achievedAt,
       })
       .onConflictDoUpdate({
         target: userStats.userId,
-        set: {
-          gamesPlayed: sql`${userStats.gamesPlayed} + 1`,
-          multiplayerWins: sql`${userStats.multiplayerWins} + ${winIncrement}`,
-          totalWordsTyped: sql`${userStats.totalWordsTyped} + ${wordsTyped}`,
-          avgWpmTenths: sql`ROUND(((${userStats.avgWpmTenths}::bigint * ${userStats.gamesPlayed}::bigint) + ${input.wpmTenths}::bigint)::numeric / (${userStats.gamesPlayed} + 1))::integer`,
-          updatedAt: achievedAt,
-        },
+        set: flagged
+          ? {
+              gamesPlayed: sql`${userStats.gamesPlayed} + 1`,
+              updatedAt: achievedAt,
+            }
+          : {
+              gamesPlayed: sql`${userStats.gamesPlayed} + 1`,
+              multiplayerWins: sql`${userStats.multiplayerWins} + ${winIncrement}`,
+              totalWordsTyped: sql`${userStats.totalWordsTyped} + ${wordsTyped}`,
+              avgWpmTenths: sql`ROUND(((${userStats.avgWpmTenths}::bigint * ${userStats.gamesPlayed}::bigint) + ${input.wpmTenths}::bigint)::numeric / (${userStats.gamesPlayed} + 1))::integer`,
+              updatedAt: achievedAt,
+            },
       });
 
     // 3. Prune recent_matches to keep at most 25 newest rows for this user

@@ -15,6 +15,13 @@
       "when": 1796590682121,
       "tag": "0001_demonic_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796770650877,
+      "tag": "0002_brief_reavers",
+      "breakpoints": true
     }
   ]
 }

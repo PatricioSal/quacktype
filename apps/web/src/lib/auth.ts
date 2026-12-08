@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { getDb, isStaticTestMode } from "../db";
+import { getDb, isStaticTestMode, type AppDatabase } from "../db";
 import { BETTER_AUTH_SCHEMA } from "../db/schema";
 
 export type AuthEnv = {
@@ -157,7 +157,10 @@ function readAuthEnv(source: NodeJS.ProcessEnv = process.env): AuthEnv {
   };
 }
 
-function createAuthInstance(env: AuthEnv = readAuthEnv()) {
+export function createAuthInstance(
+  env: AuthEnv = readAuthEnv(),
+  db: AppDatabase = getDb(),
+) {
   const secret = env.BETTER_AUTH_SECRET?.trim() || undefined;
   const baseURL = resolveAuthBaseUrl(env);
   const trustedOrigins = buildTrustedOrigins(env);
@@ -167,7 +170,7 @@ function createAuthInstance(env: AuthEnv = readAuthEnv()) {
     baseURL,
     trustedOrigins,
     emailAndPassword: EMAIL_PASSWORD_CONFIG,
-    database: drizzleAdapter(getDb(), {
+    database: drizzleAdapter(db, {
       provider: "pg",
       schema: BETTER_AUTH_SCHEMA,
     }),

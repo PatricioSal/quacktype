@@ -1,5 +1,4 @@
 import type {
-  CustomLayoutPreset,
   Difficulty,
   LayoutConfig,
   MatchMode,
@@ -111,10 +110,6 @@ export const userPreferences = pgTable("user_preferences", {
     .references(() => users.id, { onDelete: "cascade" }),
   visualSettings: jsonb("visual_settings").$type<VisualSettings>().notNull(),
   activeLayout: jsonb("active_layout").$type<LayoutConfig>().notNull(),
-  customPresets: jsonb("custom_presets")
-    .$type<CustomLayoutPreset[]>()
-    .notNull()
-    .default([]),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

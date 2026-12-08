@@ -568,7 +568,6 @@ describe("TypingArena", () => {
               rivalDisplay: "inline-cursors",
               hudDensity: "compact",
             },
-            customPresets: [],
             displayName: "Alice",
             plan: "free",
             role: "user",

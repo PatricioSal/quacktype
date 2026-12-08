@@ -779,7 +779,6 @@ describe("MultiplayerRoom", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "Alice",
             plan: "free",
             role: "user",
@@ -920,7 +919,6 @@ describe("MultiplayerRoom", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "ExpiredUser",
             plan: "free",
             role: "user",
@@ -1321,7 +1319,6 @@ describe("MultiplayerRoom", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "FallbackUser",
             plan: "free",
             role: "user",

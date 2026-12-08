@@ -292,7 +292,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "FreeTyper",
             plan: "free",
             role: "user",
@@ -311,7 +310,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "FreeTyper",
             plan: "free",
             role: "user",
@@ -388,7 +386,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "ProTyper",
             plan: "pro",
             role: "user",
@@ -407,7 +404,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "ProTyper",
             plan: "pro",
             role: "user",
@@ -531,7 +527,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "Patricio",
             plan: "free",
             role: "admin",
@@ -550,7 +545,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "Patricio",
             plan: "free",
             role: "admin",

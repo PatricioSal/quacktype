@@ -193,7 +193,6 @@ describe("PreferencesProvider", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: DEFAULT_LAYOUT_CONFIG,
-            customPresets: [],
             displayName: "FreeGuard",
             plan: "free",
             role: "user",
@@ -251,7 +250,6 @@ describe("PreferencesProvider", () => {
             JSON.stringify({
               visualSettings: DEFAULT_VISUAL_SETTINGS,
               activeLayout: DEFAULT_LAYOUT_CONFIG,
-              customPresets: [],
               displayName: "Demoted",
               plan: "free",
               role: "user",
@@ -280,7 +278,6 @@ describe("PreferencesProvider", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: DEFAULT_LAYOUT_CONFIG,
-            customPresets: [],
             displayName: "Demoted",
             plan: "free",
             role: "user",
@@ -393,7 +390,6 @@ describe("PreferencesProvider", () => {
                 theme: "terminal",
               },
               activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
-              customPresets: [],
               displayName: "ServerPro",
               plan: "pro",
               role: "user",
@@ -408,7 +404,6 @@ describe("PreferencesProvider", () => {
             JSON.stringify({
               visualSettings: DEFAULT_VISUAL_SETTINGS,
               activeLayout: DEFAULT_LAYOUT_CONFIG,
-              customPresets: [],
               displayName: "ServerPro",
               plan: "pro",
               role: "user",
@@ -493,7 +488,6 @@ describe("PreferencesProvider", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: DEFAULT_LAYOUT_CONFIG,
-            customPresets: [],
             displayName: "Patricio Lopez",
             plan: "free",
             role: "admin",
@@ -559,7 +553,6 @@ describe("PreferencesProvider", () => {
               presetId: "custom",
               typingBoxWidth: "narrow",
             },
-            customPresets: [],
             displayName: "Owner",
             plan: "free",
             role: "admin",

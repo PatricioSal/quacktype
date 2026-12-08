@@ -1,5 +1,7 @@
 import {
   MIN_RANKED_ACCURACY_BPS,
+  SinglePlayerBeginRequestSchema,
+  SinglePlayerBeginTokenPayloadSchema,
   SinglePlayerFinishRequestSchema,
   SinglePlayerStartRequestSchema,
   SinglePlayerTokenPayloadSchema,
@@ -7,6 +9,8 @@ import {
   createSignedToken,
   generatePrompt,
   verifySignedToken,
+  type SinglePlayerBeginResponse,
+  type SinglePlayerBeginTokenPayload,
   type SinglePlayerFinishResponse,
   type SinglePlayerStartResponse,
   type SinglePlayerTokenPayload,
@@ -15,9 +19,10 @@ import type { AppDatabase } from "../db";
 import { settleMatchResult } from "../db/settlement";
 import type { AuthenticatedUser } from "./session";
 
-export const SINGLEPLAYER_TOKEN_TTL_MS = 30 * 60 * 1000;
+export const SINGLEPLAYER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+export const BEGIN_LATENCY_SLACK_MS = 5_000;
+export const FINISH_AFTER_BEGIN_TTL_MS = 30 * 60 * 1000;
 export const MIN_SINGLEPLAYER_DURATION_MS = 500;
-export const DURATION_CLOCK_SLACK_MS = 500;
 
 export type ServiceErrorStatus = 400 | 401 | 403 | 409 | 503;
 
@@ -33,6 +38,12 @@ export interface SinglePlayerStartDeps {
   nowMs?: number;
   generateSessionId?: () => string;
   generateSeed?: () => number;
+}
+
+export interface SinglePlayerBeginDeps {
+  session: SessionIdentity | null;
+  signingSecret: string | null | undefined;
+  nowMs?: number;
 }
 
 export interface SinglePlayerFinishDeps {
@@ -110,6 +121,68 @@ export async function handleSinglePlayerStart(
   };
 }
 
+/**
+ * Records the authoritative start-of-typing checkpoint for a previously issued
+ * single-player sprint token and returns a signed begin token.
+ */
+export async function handleSinglePlayerBegin(
+  rawBody: unknown,
+  deps: SinglePlayerBeginDeps,
+): Promise<ServiceResult<SinglePlayerBeginResponse>> {
+  if (!deps.session) {
+    return { status: 401, body: { error: "UNAUTHORIZED" } };
+  }
+
+  const parsedBody = SinglePlayerBeginRequestSchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    return { status: 400, body: { error: "INVALID_REQUEST" } };
+  }
+
+  const signingSecret = deps.signingSecret?.trim();
+  if (!signingSecret) {
+    return { status: 503, body: { error: "SIGNING_NOT_CONFIGURED" } };
+  }
+
+  const verifiedPayload = await verifySignedToken<unknown>(
+    parsedBody.data.token,
+    signingSecret,
+  );
+  if (verifiedPayload === null) {
+    return { status: 400, body: { error: "INVALID_TOKEN" } };
+  }
+
+  const parsedToken = SinglePlayerTokenPayloadSchema.safeParse(verifiedPayload);
+  if (!parsedToken.success) {
+    return { status: 400, body: { error: "INVALID_TOKEN" } };
+  }
+
+  const tokenPayload = parsedToken.data;
+  if (tokenPayload.userId !== deps.session.id) {
+    return { status: 403, body: { error: "TOKEN_USER_MISMATCH" } };
+  }
+
+  const now = Math.max(0, Math.trunc(deps.nowMs ?? Date.now()));
+  const elapsedSinceIssuedMs = now - tokenPayload.issuedAt;
+  if (elapsedSinceIssuedMs < -BEGIN_LATENCY_SLACK_MS) {
+    return { status: 400, body: { error: "INVALID_TOKEN" } };
+  }
+  if (elapsedSinceIssuedMs > SINGLEPLAYER_TOKEN_TTL_MS) {
+    return { status: 400, body: { error: "TOKEN_EXPIRED" } };
+  }
+
+  const beginPayload: SinglePlayerBeginTokenPayload = {
+    sessionId: tokenPayload.sessionId,
+    userId: deps.session.id,
+    beganAt: now,
+  };
+  const beginToken = await createSignedToken(beginPayload, signingSecret);
+
+  return {
+    status: 200,
+    body: { beginToken },
+  };
+}
+
 export async function handleSinglePlayerFinish(
   rawBody: unknown,
   deps: SinglePlayerFinishDeps,
@@ -149,18 +222,58 @@ export async function handleSinglePlayerFinish(
     return { status: 403, body: { error: "TOKEN_USER_MISMATCH" } };
   }
 
-  // Review Focus #2: Token expiry & client duration bounds
+  const verifiedBeginPayload = await verifySignedToken<unknown>(
+    body.beginToken,
+    signingSecret,
+  );
+  if (verifiedBeginPayload === null) {
+    return { status: 400, body: { error: "INVALID_BEGIN_TOKEN" } };
+  }
+
+  const parsedBeginToken =
+    SinglePlayerBeginTokenPayloadSchema.safeParse(verifiedBeginPayload);
+  if (!parsedBeginToken.success) {
+    return { status: 400, body: { error: "INVALID_BEGIN_TOKEN" } };
+  }
+
+  const beginPayload = parsedBeginToken.data;
+  if (beginPayload.userId !== deps.session.id) {
+    return { status: 403, body: { error: "TOKEN_USER_MISMATCH" } };
+  }
+  if (beginPayload.sessionId !== tokenPayload.sessionId) {
+    return { status: 400, body: { error: "TOKEN_SESSION_MISMATCH" } };
+  }
+
+  // Review Focus #2: Start/begin token expiry & authoritative begin-checkpoint duration bounds
   const now = Math.trunc(deps.nowMs ?? Date.now());
   const elapsedSinceIssuedMs = now - tokenPayload.issuedAt;
-
+  if (elapsedSinceIssuedMs < -BEGIN_LATENCY_SLACK_MS) {
+    return { status: 400, body: { error: "INVALID_TOKEN" } };
+  }
   if (elapsedSinceIssuedMs > SINGLEPLAYER_TOKEN_TTL_MS) {
+    return { status: 400, body: { error: "TOKEN_EXPIRED" } };
+  }
+
+  const elapsedSinceBeginMs = now - beginPayload.beganAt;
+  if (
+    elapsedSinceBeginMs < 0 ||
+    elapsedSinceBeginMs > FINISH_AFTER_BEGIN_TTL_MS
+  ) {
     return { status: 400, body: { error: "TOKEN_EXPIRED" } };
   }
 
   if (
     body.clientDurationMs < MIN_SINGLEPLAYER_DURATION_MS ||
-    body.clientDurationMs > elapsedSinceIssuedMs + DURATION_CLOCK_SLACK_MS
+    body.clientDurationMs > elapsedSinceBeginMs + BEGIN_LATENCY_SLACK_MS
   ) {
+    return { status: 400, body: { error: "INVALID_DURATION" } };
+  }
+
+  const effectiveDurationMs = Math.max(
+    body.clientDurationMs,
+    elapsedSinceBeginMs - BEGIN_LATENCY_SLACK_MS,
+  );
+  if (effectiveDurationMs < MIN_SINGLEPLAYER_DURATION_MS) {
     return { status: 400, body: { error: "INVALID_DURATION" } };
   }
 
@@ -197,13 +310,13 @@ export async function handleSinglePlayerFinish(
     return { status: 503, body: { error: "DATABASE_NOT_CONFIGURED" } };
   }
 
-  // Authoritative server-side scoring
+  // Authoritative server-side scoring using effectiveDurationMs
   const metrics = calculateMetrics({
     correctChars: body.correctChars,
     totalTypedChars: body.totalTypedChars,
     correctKeystrokes: body.correctKeystrokes,
     totalKeystrokes: body.totalKeystrokes,
-    elapsedMs: body.clientDurationMs,
+    elapsedMs: effectiveDurationMs,
   });
 
   const flagged = !metrics.isPlausible;
@@ -222,7 +335,7 @@ export async function handleSinglePlayerFinish(
     wpmTenths: metrics.wpmTenths,
     grossWpmTenths: metrics.grossWpmTenths,
     accuracyBps: metrics.accuracyBps,
-    durationMs: Math.round(body.clientDurationMs),
+    durationMs: Math.round(effectiveDurationMs),
     wordsTyped: prompt.words.length,
     flagged,
     flagReason,

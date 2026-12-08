@@ -1,6 +1,7 @@
 import {
   InternalSettlementRequestSchema,
   MAX_PLAUSIBLE_WPM_TENTHS,
+  MIN_RANKED_ACCURACY_BPS,
   verifySettlementSignature,
   type InternalSettlementResponse,
   type InternalSettlementResultItem,
@@ -115,7 +116,10 @@ export async function handleMultiplayerSettlement(
     const flagged = player.wpmTenths > MAX_PLAUSIBLE_WPM_TENTHS;
     const flagReason = flagged ? "IMPLAUSIBLE_WPM" : null;
     const isRanked =
-      payload.humanPlayerCount >= 2 && !payload.pacerBotEnabled && !flagged;
+      payload.humanPlayerCount >= 2 &&
+      !payload.pacerBotEnabled &&
+      !flagged &&
+      player.accuracyBps >= MIN_RANKED_ACCURACY_BPS;
 
     if (!existingUserIds.has(player.userId)) {
       results.push({
