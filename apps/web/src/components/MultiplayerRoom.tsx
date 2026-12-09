@@ -51,7 +51,7 @@ export function MultiplayerRoom({
   createWebSocket,
 }: MultiplayerRoomProps) {
   const router = useRouter();
-  const { guest, visual, activeLayout } = usePreferences();
+  const { guest, visual, activeLayout, canCustomizeLayout } = usePreferences();
   const selfDuck = useMemo(
     () => resolveDuckCosmetics(visual.duck),
     [visual.duck],
@@ -362,7 +362,10 @@ export function MultiplayerRoom({
       if (visual.soundEnabled) {
         const isErrorKeystroke =
           next.errorTimestampsMs.length > prev.errorTimestampsMs.length;
-        playKeyClick(isErrorKeystroke ? "error" : "normal");
+        playKeyClick(
+          isErrorKeystroke ? "error" : "normal",
+          visual.soundPack ?? "classic",
+        );
       }
 
       const activeRoom = roomRef.current;
@@ -770,6 +773,12 @@ export function MultiplayerRoom({
             completedSprint={completedSprint}
             sparklinePosition={activeLayout.sparklinePosition}
             isGuestUser={selfPlayer ? selfPlayer.isGuest : user === null}
+            celebratePodium={
+              canCustomizeLayout &&
+              selfPlayer?.placement !== null &&
+              selfPlayer?.placement !== undefined &&
+              selfPlayer.placement <= 3
+            }
             onRematch={() => sendWsMessage({ type: "rematch" })}
             onFindNewMatch={() => void handleFindNewMatch()}
             onLeave={leaveRoom}

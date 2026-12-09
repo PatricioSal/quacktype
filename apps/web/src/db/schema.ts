@@ -29,6 +29,9 @@ export const users = pgTable("users", {
   displayName: text("display_name"),
   plan: text("plan").$type<Plan>().notNull().default("free"),
   role: text("role").$type<UserRole>().notNull().default("user"),
+  donatedAt: timestamp("donated_at", { withTimezone: true }),
+  totalDonatedCents: integer("total_donated_cents").notNull().default(0),
+  stripeCustomerId: text("stripe_customer_id").unique(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -188,6 +191,29 @@ export const recentMatches = pgTable(
   ],
 );
 
+export const payments = pgTable(
+  "payments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    stripeSessionId: text("stripe_session_id").notNull().unique(),
+    stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
+    kind: text("kind").$type<"supporter_pack" | "tip">().notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("usd"),
+    status: text("status").$type<"completed" | "refunded">().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("idx_payments_user_created").on(table.userId, table.createdAt.desc()),
+  ],
+);
+
 export const rateLimits = pgTable(
   "rate_limits",
   {
@@ -207,6 +233,7 @@ export const schema = {
   userStats,
   leaderboardEntries,
   recentMatches,
+  payments,
   rateLimits,
 };
 

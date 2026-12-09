@@ -6,7 +6,9 @@ import {
   PreferencesUpdateRequestSchema,
   VisualSettingsSchema,
   hasProAccess,
+  hasUnauthorizedSupporterVisuals,
   matchesBuiltInPreset,
+  sanitizeVisualSettingsForEntitlement,
   type LayoutConfig,
   type Plan,
   type PreferencesResponse,
@@ -40,7 +42,7 @@ export type PreferencesServiceResult =
   | PreferencesErrorResult;
 
 export const PRO_REQUIRED_ERROR_BODY = {
-  error: "Pro subscription required for custom layouts",
+  error: "Supporter Pack or Pro access required for custom layouts, themes, and supporter cosmetics",
   code: "PRO_REQUIRED",
 } as const;
 
@@ -61,19 +63,6 @@ export async function isCyberDuckUnlocked(
     .where(eq(leaderboardEntries.userId, userId));
 
   return Number(row?.maxWpmTenths ?? 0) >= CYBER_DUCK_UNLOCK_WPM_TENTHS;
-}
-
-function sanitizeVisualSettingsForEntitlement(
-  visual: VisualSettings,
-  cyberDuckUnlocked: boolean,
-): VisualSettings {
-  if (!cyberDuckUnlocked && visual.duck?.finish === "cyber-duck") {
-    return {
-      ...visual,
-      duck: { ...visual.duck, finish: "mallard-teal" },
-    };
-  }
-  return visual;
 }
 
 function parseVisualSettingsOrDefault(value: unknown): VisualSettings {
@@ -115,19 +104,25 @@ export async function handleGetPreferences(
 
   const plan: Plan = userRow.plan === "pro" ? "pro" : "free";
   const role: UserRole = userRow.role === "admin" ? "admin" : "user";
+  const isPro = hasProAccess({ plan, role });
+  const isDonor = userRow.donatedAt !== null;
 
   return {
     status: 200,
     body: {
       visualSettings: sanitizeVisualSettingsForEntitlement(
         parseVisualSettingsOrDefault(prefRow?.visualSettings),
-        cyberDuckUnlocked,
+        { isPro, cyberDuckUnlocked },
       ),
       activeLayout: parseLayoutConfigOrDefault(prefRow?.activeLayout),
       displayName: resolveDisplayName(userRow.displayName, userRow.name),
       plan,
       role,
       ...(cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
+      ...(isDonor ? { isDonor: true } : {}),
+      ...(userRow.totalDonatedCents > 0
+        ? { totalDonatedCents: userRow.totalDonatedCents }
+        : {}),
     },
   };
 }
@@ -162,13 +157,22 @@ export async function handleUpdatePreferences(
   // Review Focus #3: Authoritative server-side Pro/Admin entitlement check from Postgres
   const authoritativePlan: Plan = userRow.plan === "pro" ? "pro" : "free";
   const authoritativeRole: UserRole = userRow.role === "admin" ? "admin" : "user";
+  const isPro = hasProAccess({
+    plan: authoritativePlan,
+    role: authoritativeRole,
+  });
+  const isDonor = userRow.donatedAt !== null;
   const body = parsedBody.data;
 
-  if (!hasProAccess({ plan: authoritativePlan, role: authoritativeRole })) {
+  if (!isPro) {
     const requestsDisallowedLayout =
       body.activeLayout !== undefined && !matchesBuiltInPreset(body.activeLayout);
+    const requestsDisallowedVisuals = hasUnauthorizedSupporterVisuals(
+      body.visualSettings,
+      false,
+    );
 
-    if (requestsDisallowedLayout) {
+    if (requestsDisallowedLayout || requestsDisallowedVisuals) {
       return {
         status: 403,
         body: { ...PRO_REQUIRED_ERROR_BODY },
@@ -195,10 +199,19 @@ export async function handleUpdatePreferences(
       .where(eq(userPreferences.userId, userId))
       .limit(1);
 
+    const existingVisual = parseVisualSettingsOrDefault(
+      existingPref?.visualSettings,
+    );
+    const mergedVisualInput = body.visualSettings
+      ? {
+          ...body.visualSettings,
+          ...(existingVisual.quackUnlocked ? { quackUnlocked: true } : {}),
+        }
+      : existingVisual;
+
     const nextVisualSettings = sanitizeVisualSettingsForEntitlement(
-      body.visualSettings ??
-        parseVisualSettingsOrDefault(existingPref?.visualSettings),
-      cyberDuckUnlocked,
+      mergedVisualInput,
+      { isPro, cyberDuckUnlocked },
     );
     const nextActiveLayout =
       body.activeLayout ??
@@ -241,6 +254,10 @@ export async function handleUpdatePreferences(
       plan: authoritativePlan,
       role: authoritativeRole,
       ...(cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
+      ...(isDonor ? { isDonor: true } : {}),
+      ...(userRow.totalDonatedCents > 0
+        ? { totalDonatedCents: userRow.totalDonatedCents }
+        : {}),
     };
   });
 

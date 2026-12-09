@@ -13,6 +13,7 @@ import {
 } from "@typing-game/shared";
 import { DIFFICULTY_OPTIONS } from "@/lib/format";
 import { DuckAvatar } from "./DuckAvatar";
+import { PlayerBadge } from "./PlayerBadge";
 
 export interface RoomLobbyPanelProps {
   room: RoomSnapshot;
@@ -178,6 +179,7 @@ export function RoomLobbyPanel({
                       >
                         {player.displayName}
                       </span>
+                      <PlayerBadge badge={player.badge} variant="compact" />
                       {isSelf ? (
                         <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                           You

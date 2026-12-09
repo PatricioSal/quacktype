@@ -1646,4 +1646,80 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       unlockedWs.closeAndWait(),
     ]);
   });
+
+  it("sanitizes spoofed supporter duck cosmetics for free/guest players and broadcasts supporter cosmetics + badge for Pro players", async () => {
+    const code = await createPrivateRoom("easy");
+
+    // 1. Free user attempting supporter cosmetics gets sanitized to free defaults and receives no badge
+    const freeToken = await signRealtimeJwt(
+      {
+        sub: "usr_free_cosmetic",
+        name: "FreeCosmetic",
+        isGuest: false,
+        plan: "free",
+        role: "user",
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+    const freeWs = await connectWs(code);
+    freeWs.send({
+      type: "hello",
+      token: freeToken,
+      duck: {
+        finish: "royal-obsidian",
+        accessory: "golden-top-hat",
+        trail: "gold-stardust",
+        frame: "supporter-gold",
+      },
+    });
+    const freeSnap = await freeWs.waitForMessage("room_snapshot");
+    const freePlayer = freeSnap.room.players.find(
+      (p) => p.playerId === freeSnap.room.selfPlayerId,
+    );
+    expect(freePlayer?.duck).toEqual({
+      finish: "mallard-teal",
+      accessory: "shades",
+      trail: "minimal-line",
+    });
+    expect(freePlayer?.badge).toBeUndefined();
+
+    // 2. Pro user with verified supporter badge keeps all supporter cosmetics and broadcasts badge
+    const proToken = await signRealtimeJwt(
+      {
+        sub: "usr_pro_cosmetic",
+        name: "ProSupporter",
+        isGuest: false,
+        plan: "pro",
+        role: "user",
+        badge: "supporter",
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+    const proWs = await connectWs(code);
+    proWs.send({
+      type: "hello",
+      token: proToken,
+      duck: {
+        finish: "iridescent-holo",
+        accessory: "golden-top-hat",
+        trail: "gold-stardust",
+        frame: "supporter-holo",
+      },
+    });
+    const proSnap = await proWs.waitForMessage("room_snapshot");
+    const proPlayer = proSnap.room.players.find(
+      (p) => p.playerId === proSnap.room.selfPlayerId,
+    );
+    expect(proPlayer?.duck).toEqual({
+      finish: "iridescent-holo",
+      accessory: "golden-top-hat",
+      trail: "gold-stardust",
+      frame: "supporter-holo",
+    });
+    expect(proPlayer?.badge).toBe("supporter");
+
+    await Promise.all([freeWs.closeAndWait(), proWs.closeAndWait()]);
+  });
 });

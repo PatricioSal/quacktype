@@ -1,13 +1,19 @@
 import {
   DuckCosmeticsSchema,
+  hasProAccess,
+  resolveDisplayedBadge,
+  sanitizeDuckForEntitlement,
   type Difficulty,
   type DuckCosmetics,
   type LeaderboardEntryDto,
   type LeaderboardResponse,
   type MatchMode,
+  type Plan,
+  type PlayerBadge,
   type ProfileResponse,
   type RoomType,
   type TelemetrySummary,
+  type UserRole,
   type VisualSettings,
 } from "@typing-game/shared";
 import {
@@ -33,12 +39,36 @@ import {
 
 function extractDuckCosmetics(
   visualSettings: VisualSettings | null | undefined,
+  opts?: { isPro: boolean },
 ): DuckCosmetics | null {
   if (!visualSettings?.duck) {
     return null;
   }
   const parsed = DuckCosmeticsSchema.safeParse(visualSettings.duck);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    return null;
+  }
+  if (!opts) {
+    return parsed.data;
+  }
+  return sanitizeDuckForEntitlement(parsed.data, {
+    isPro: opts.isPro,
+    cyberDuckUnlocked: true,
+  });
+}
+
+function extractUserBadge(row: {
+  plan: Plan;
+  role: UserRole;
+  donatedAt: Date | null;
+  visualSettings: VisualSettings | null | undefined;
+}): PlayerBadge | null {
+  return resolveDisplayedBadge({
+    plan: row.plan,
+    role: row.role,
+    isDonor: row.donatedAt !== null,
+    preference: row.visualSettings?.badgePreference,
+  });
 }
 
 export const MAX_RECENT_MATCHES_PER_USER = 25;
@@ -245,6 +275,9 @@ export async function getLeaderboard(
         displayName: users.displayName,
         name: users.name,
         image: users.image,
+        plan: users.plan,
+        role: users.role,
+        donatedAt: users.donatedAt,
         bestWpmTenths: leaderboardEntries.bestWpmTenths,
         accuracyBps: leaderboardEntries.accuracyBps,
         achievedAt: leaderboardEntries.achievedAt,
@@ -269,16 +302,20 @@ export async function getLeaderboard(
       .where(bucketFilter),
   ]);
 
-  const entries: LeaderboardEntryDto[] = topRows.map((row, idx) => ({
-    rank: idx + 1,
-    userId: row.userId,
-    displayName: resolveDisplayName(row.displayName, row.name),
-    image: row.image ?? null,
-    bestWpmTenths: row.bestWpmTenths,
-    accuracyBps: row.accuracyBps,
-    achievedAt: row.achievedAt.toISOString(),
-    duck: extractDuckCosmetics(row.visualSettings),
-  }));
+  const entries: LeaderboardEntryDto[] = topRows.map((row, idx) => {
+    const isPro = hasProAccess({ plan: row.plan, role: row.role });
+    return {
+      rank: idx + 1,
+      userId: row.userId,
+      displayName: resolveDisplayName(row.displayName, row.name),
+      image: row.image ?? null,
+      bestWpmTenths: row.bestWpmTenths,
+      accuracyBps: row.accuracyBps,
+      achievedAt: row.achievedAt.toISOString(),
+      duck: extractDuckCosmetics(row.visualSettings, { isPro }),
+      badge: extractUserBadge(row),
+    };
+  });
 
   const totalPlayers = Number(countRows[0]?.count ?? 0);
 
@@ -297,6 +334,9 @@ export async function getLeaderboard(
           displayName: users.displayName,
           name: users.name,
           image: users.image,
+          plan: users.plan,
+          role: users.role,
+          donatedAt: users.donatedAt,
           bestWpmTenths: leaderboardEntries.bestWpmTenths,
           accuracyBps: leaderboardEntries.accuracyBps,
           achievedAt: leaderboardEntries.achievedAt,
@@ -339,6 +379,7 @@ export async function getLeaderboard(
           );
 
         const rank = Number(ahead?.count ?? 0) + 1;
+        const isPro = hasProAccess({ plan: userRow.plan, role: userRow.role });
         currentUserRank = rank;
         currentUserEntry = {
           rank,
@@ -348,7 +389,8 @@ export async function getLeaderboard(
           bestWpmTenths: userRow.bestWpmTenths,
           accuracyBps: userRow.accuracyBps,
           achievedAt: userRow.achievedAt.toISOString(),
-          duck: extractDuckCosmetics(userRow.visualSettings),
+          duck: extractDuckCosmetics(userRow.visualSettings, { isPro }),
+          badge: extractUserBadge(userRow),
         };
       }
     }
@@ -378,7 +420,7 @@ export async function getUserProfile(
     return null;
   }
 
-  const [statsRows, pbRows, matchRows] = await Promise.all([
+  const [statsRows, pbRows, matchRows, prefRows] = await Promise.all([
     db
       .select()
       .from(userStats)
@@ -398,9 +440,23 @@ export async function getUserProfile(
       .where(eq(recentMatches.userId, userId))
       .orderBy(desc(recentMatches.createdAt), desc(recentMatches.id))
       .limit(MAX_RECENT_MATCHES_PER_USER),
+    db
+      .select({ visualSettings: userPreferences.visualSettings })
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .limit(1),
   ]);
 
   const statsRow = statsRows[0];
+  const plan: Plan = userRow.plan === "pro" ? "pro" : "free";
+  const role: UserRole = userRow.role === "admin" ? "admin" : "user";
+  const isDonor = userRow.donatedAt !== null;
+  const badge = resolveDisplayedBadge({
+    plan,
+    role,
+    isDonor,
+    preference: prefRows[0]?.visualSettings?.badgePreference,
+  });
 
   return {
     user: {
@@ -408,8 +464,16 @@ export async function getUserProfile(
       email: userRow.email,
       displayName: resolveDisplayName(userRow.displayName, userRow.name),
       image: userRow.image ?? null,
-      plan: userRow.plan === "pro" ? "pro" : "free",
-      role: userRow.role === "admin" ? "admin" : "user",
+      plan,
+      role,
+      ...(isDonor ? { isDonor: true } : {}),
+      ...(userRow.totalDonatedCents > 0
+        ? { totalDonatedCents: userRow.totalDonatedCents }
+        : {}),
+      ...(userRow.donatedAt
+        ? { donatedAt: userRow.donatedAt.toISOString() }
+        : {}),
+      badge,
     },
     stats: {
       gamesPlayed: statsRow?.gamesPlayed ?? 0,

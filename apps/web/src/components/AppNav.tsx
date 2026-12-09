@@ -17,6 +17,7 @@ const NAV_ITEMS = [
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/profile", label: "Profile" },
   { href: "/settings", label: "Settings" },
+  { href: "/support", label: "Support" },
 ] as const;
 
 const PROTECTED_HREFS = new Set<string>(["/", "/multiplayer"]);

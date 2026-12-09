@@ -1,3 +1,5 @@
+import type { SoundPack } from "@typing-game/shared";
+
 type AudioContextConstructor = typeof AudioContext;
 
 let sharedAudioContext: AudioContext | null = null;
@@ -51,6 +53,8 @@ function scheduleTone(
     durationSec: number;
     stopPaddingSec?: number;
     gainPeak: number;
+    bandpassFreq?: number;
+    bandpassQ?: number;
   },
 ): void {
   const oscillator = ctx.createOscillator();
@@ -71,7 +75,22 @@ function scheduleTone(
     options.startTime + options.durationSec,
   );
 
-  oscillator.connect(gain);
+  if (
+    options.bandpassFreq !== undefined &&
+    typeof ctx.createBiquadFilter === "function"
+  ) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(options.bandpassFreq, options.startTime);
+    if (options.bandpassQ !== undefined) {
+      filter.Q.setValueAtTime(options.bandpassQ, options.startTime);
+    }
+    oscillator.connect(filter);
+    filter.connect(gain);
+  } else {
+    oscillator.connect(gain);
+  }
+
   gain.connect(ctx.destination);
   oscillator.start(options.startTime);
   oscillator.stop(
@@ -79,11 +98,58 @@ function scheduleTone(
   );
 }
 
+export const SOUND_PACK_OPTIONS: readonly {
+  id: SoundPack;
+  label: string;
+  description: string;
+  supporterOnly?: boolean;
+  secret?: boolean;
+}[] = [
+  {
+    id: "classic",
+    label: "Classic",
+    description: "Crisp mechanical click",
+  },
+  {
+    id: "thocky",
+    label: "Thocky",
+    description: "Deep warm linear thock",
+    supporterOnly: true,
+  },
+  {
+    id: "tactile",
+    label: "Tactile",
+    description: "Snappy mid-range pop",
+    supporterOnly: true,
+  },
+  {
+    id: "typewriter",
+    label: "Typewriter",
+    description: "Vintage striker + bell",
+    supporterOnly: true,
+  },
+  {
+    id: "lofi",
+    label: "Lo-Fi",
+    description: "Soft muted late-night tap",
+    supporterOnly: true,
+  },
+  {
+    id: "quack",
+    label: "Quack",
+    description: "Secret duck flock synth",
+    secret: true,
+  },
+];
+
 /**
- * Plays a subtle synthesized mechanical key-click via the Web Audio API.
+ * Plays a synthesized keystroke sound for the active sound pack via Web Audio API.
  * Safely no-ops in SSR, jsdom, or environments without AudioContext support.
  */
-export function playKeyClick(kind: "normal" | "error" = "normal"): void {
+export function playKeyClick(
+  kind: "normal" | "error" = "normal",
+  pack: SoundPack = "classic",
+): void {
   const ctx = getReadyAudioContext();
   if (!ctx) {
     return;
@@ -91,6 +157,134 @@ export function playKeyClick(kind: "normal" | "error" = "normal"): void {
 
   try {
     const now = ctx.currentTime;
+
+    if (pack === "quack") {
+      const jitter = 0.94 + Math.random() * 0.14;
+      if (kind === "error") {
+        scheduleTone(ctx, {
+          type: "sawtooth",
+          startFreq: 270,
+          endFreq: 165,
+          startTime: now,
+          durationSec: 0.095,
+          gainPeak: 0.06,
+          bandpassFreq: 680,
+          bandpassQ: 2.2,
+        });
+        return;
+      }
+      scheduleTone(ctx, {
+        type: "sawtooth",
+        startFreq: 520 * jitter,
+        endFreq: 330 * jitter,
+        startTime: now,
+        durationSec: 0.07,
+        gainPeak: 0.055,
+        bandpassFreq: 1150 * jitter,
+        bandpassQ: 2.4,
+      });
+      return;
+    }
+
+    if (pack === "thocky") {
+      if (kind === "error") {
+        scheduleTone(ctx, {
+          type: "sine",
+          startFreq: 120,
+          endFreq: 55,
+          startTime: now,
+          durationSec: 0.05,
+          gainPeak: 0.08,
+        });
+        return;
+      }
+      scheduleTone(ctx, {
+        type: "triangle",
+        startFreq: 185,
+        endFreq: 68,
+        startTime: now,
+        durationSec: 0.038,
+        stopPaddingSec: 0.004,
+        gainPeak: 0.075,
+      });
+      return;
+    }
+
+    if (pack === "tactile") {
+      if (kind === "error") {
+        scheduleTone(ctx, {
+          type: "triangle",
+          startFreq: 170,
+          endFreq: 90,
+          startTime: now,
+          durationSec: 0.045,
+          gainPeak: 0.065,
+        });
+        return;
+      }
+      scheduleTone(ctx, {
+        type: "triangle",
+        startFreq: 450,
+        endFreq: 165,
+        startTime: now,
+        durationSec: 0.024,
+        stopPaddingSec: 0.004,
+        gainPeak: 0.055,
+      });
+      return;
+    }
+
+    if (pack === "typewriter") {
+      if (kind === "error") {
+        scheduleTone(ctx, {
+          type: "square",
+          startFreq: 210,
+          endFreq: 110,
+          startTime: now,
+          durationSec: 0.048,
+          gainPeak: 0.04,
+        });
+        return;
+      }
+      scheduleTone(ctx, {
+        type: "square",
+        startFreq: 860,
+        endFreq: 240,
+        startTime: now,
+        durationSec: 0.022,
+        stopPaddingSec: 0.004,
+        gainPeak: 0.032,
+        bandpassFreq: 1900,
+        bandpassQ: 1.4,
+      });
+      return;
+    }
+
+    if (pack === "lofi") {
+      if (kind === "error") {
+        scheduleTone(ctx, {
+          type: "sine",
+          startFreq: 145,
+          endFreq: 105,
+          startTime: now,
+          durationSec: 0.04,
+          gainPeak: 0.045,
+        });
+        return;
+      }
+      scheduleTone(ctx, {
+        type: "sine",
+        startFreq: 235,
+        endFreq: 170,
+        startTime: now,
+        durationSec: 0.025,
+        stopPaddingSec: 0.004,
+        gainPeak: 0.035,
+      });
+      return;
+    }
+
+    // Default: "classic"
     if (kind === "error") {
       scheduleTone(ctx, {
         type: "triangle",
@@ -114,6 +308,55 @@ export function playKeyClick(kind: "normal" | "error" = "normal"): void {
     });
   } catch {
     // Ignore audio synthesis errors so keystrokes are never interrupted.
+  }
+}
+
+/**
+ * Plays a celebratory finish or unlock chime for packs with special accents
+ * (`quack` double-quack, `typewriter` carriage bell).
+ */
+export function playFinishChime(pack: SoundPack): void {
+  const ctx = getReadyAudioContext();
+  if (!ctx) {
+    return;
+  }
+
+  try {
+    const now = ctx.currentTime;
+    if (pack === "quack") {
+      scheduleTone(ctx, {
+        type: "sawtooth",
+        startFreq: 560,
+        endFreq: 360,
+        startTime: now,
+        durationSec: 0.085,
+        gainPeak: 0.07,
+        bandpassFreq: 1200,
+        bandpassQ: 2.2,
+      });
+      scheduleTone(ctx, {
+        type: "sawtooth",
+        startFreq: 640,
+        endFreq: 410,
+        startTime: now + 0.11,
+        durationSec: 0.11,
+        gainPeak: 0.075,
+        bandpassFreq: 1320,
+        bandpassQ: 2.2,
+      });
+      return;
+    }
+    if (pack === "typewriter") {
+      scheduleTone(ctx, {
+        type: "sine",
+        startFreq: 1760,
+        startTime: now,
+        durationSec: 0.24,
+        gainPeak: 0.08,
+      });
+    }
+  } catch {
+    // Ignore audio errors.
   }
 }
 

@@ -1,9 +1,11 @@
 "use client";
 
+import { useId } from "react";
 import type {
   DuckAccessory,
   DuckCosmetics,
   DuckFinish,
+  DuckFrame,
   DuckTrail,
 } from "@typing-game/shared";
 import { resolveDuckCosmetics } from "@typing-game/shared";
@@ -20,6 +22,8 @@ interface DuckPalette {
   readonly bill: string;
   readonly billShade: string;
   readonly isCyber?: boolean;
+  readonly isHolo?: boolean;
+  readonly isRoyal?: boolean;
 }
 
 const DUCK_PALETTES: Record<DuckFinish, DuckPalette> = {
@@ -96,12 +100,39 @@ const DUCK_PALETTES: Record<DuckFinish, DuckPalette> = {
     billShade: "#0284c7",
     isCyber: true,
   },
+  "royal-obsidian": {
+    label: "Royal Obsidian",
+    swatch: "#111827",
+    head: "#111827",
+    headShade: "#030712",
+    body: "#111827",
+    wing: "#facc15",
+    belly: "#1f2937",
+    collar: "#facc15",
+    bill: "#fbbf24",
+    billShade: "#d97706",
+    isRoyal: true,
+  },
+  "iridescent-holo": {
+    label: "Iridescent Holo",
+    swatch: "#a78bfa",
+    head: "#a78bfa",
+    headShade: "#6366f1",
+    body: "#38bdf8",
+    wing: "#f472b6",
+    belly: "#fde047",
+    collar: "#e0f2fe",
+    bill: "#fbbf24",
+    billShade: "#f59e0b",
+    isHolo: true,
+  },
 };
 
 export const DUCK_FINISH_OPTIONS: readonly {
   id: DuckFinish;
   label: string;
   swatch: string;
+  supporterOnly?: boolean;
 }[] = [
   { id: "classic-gold", label: "Classic Gold", swatch: "#facc15" },
   { id: "mallard-teal", label: "Mallard Teal", swatch: "#0d9488" },
@@ -109,11 +140,24 @@ export const DUCK_FINISH_OPTIONS: readonly {
   { id: "midnight-onyx", label: "Midnight Onyx", swatch: "#334155" },
   { id: "sakura-pink", label: "Sakura Pink", swatch: "#f9a8d4" },
   { id: "cyber-duck", label: "Cyber Duck", swatch: "#22d3ee" },
+  {
+    id: "royal-obsidian",
+    label: "Royal Obsidian",
+    swatch: "#111827",
+    supporterOnly: true,
+  },
+  {
+    id: "iridescent-holo",
+    label: "Iridescent Holo",
+    swatch: "#a78bfa",
+    supporterOnly: true,
+  },
 ];
 
 export const DUCK_ACCESSORY_OPTIONS: readonly {
   id: DuckAccessory;
   label: string;
+  supporterOnly?: boolean;
 }[] = [
   { id: "none", label: "None" },
   { id: "shades", label: "Shades" },
@@ -121,15 +165,28 @@ export const DUCK_ACCESSORY_OPTIONS: readonly {
   { id: "headphones", label: "Headphones" },
   { id: "beanie", label: "Beanie" },
   { id: "wizard-hat", label: "Wizard Hat" },
+  { id: "golden-top-hat", label: "Golden Top Hat", supporterOnly: true },
 ];
 
 export const DUCK_TRAIL_OPTIONS: readonly {
   id: DuckTrail;
   label: string;
+  supporterOnly?: boolean;
 }[] = [
   { id: "minimal-line", label: "Minimal Line" },
   { id: "subtle-ripple", label: "Subtle Ripple" },
   { id: "sparks", label: "Sparks" },
+  { id: "gold-stardust", label: "Gold Stardust", supporterOnly: true },
+];
+
+export const DUCK_FRAME_OPTIONS: readonly {
+  id: DuckFrame;
+  label: string;
+  supporterOnly?: boolean;
+}[] = [
+  { id: "default", label: "Standard" },
+  { id: "supporter-gold", label: "Gold Frame", supporterOnly: true },
+  { id: "supporter-holo", label: "Holo Frame", supporterOnly: true },
 ];
 
 export interface DuckAvatarProps {
@@ -141,6 +198,7 @@ export interface DuckAvatarProps {
   locked?: boolean;
   className?: string;
   label?: string;
+  testId?: string;
 }
 
 /**
@@ -156,6 +214,7 @@ export function DuckAvatar({
   locked = false,
   className = "",
   label,
+  testId = "duck-avatar",
 }: DuckAvatarProps) {
   const resolved = resolveDuckCosmetics(
     duck
@@ -163,6 +222,7 @@ export function DuckAvatar({
           finish: finish ?? duck.finish ?? "mallard-teal",
           accessory: accessory ?? duck.accessory ?? "shades",
           trail: duck.trail ?? "minimal-line",
+          ...(duck.frame ? { frame: duck.frame } : {}),
         }
       : finish || accessory
         ? {
@@ -173,8 +233,11 @@ export function DuckAvatar({
         : undefined,
   );
 
+  const gradId = useId();
   const palette = DUCK_PALETTES[resolved.finish];
   const outline = "#090d14";
+  const bodyFill = palette.isHolo ? `url(#holo-body-${gradId})` : palette.body;
+  const headFill = palette.isHolo ? `url(#holo-head-${gradId})` : palette.head;
 
   const svg = (
     <svg
@@ -185,11 +248,41 @@ export function DuckAvatar({
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      data-testid="duck-avatar"
+      data-testid={testId}
       data-duck-finish={resolved.finish}
       data-duck-accessory={resolved.accessory}
+      data-duck-frame={resolved.frame ?? "default"}
       className={`${locked ? "opacity-35 grayscale" : ""} ${framed ? "" : className}`}
     >
+      {palette.isHolo ? (
+        <defs>
+          <linearGradient
+            id={`holo-body-${gradId}`}
+            x1="10"
+            y1="30"
+            x2="46"
+            y2="54"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="50%" stopColor="#a78bfa" />
+            <stop offset="100%" stopColor="#f472b6" />
+          </linearGradient>
+          <linearGradient
+            id={`holo-head-${gradId}`}
+            x1="23"
+            y1="13"
+            x2="44"
+            y2="34"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0%" stopColor="#67e8f9" />
+            <stop offset="55%" stopColor="#c084fc" />
+            <stop offset="100%" stopColor="#fde047" />
+          </linearGradient>
+        </defs>
+      ) : null}
+
       {/* Subtle feet */}
       <path
         d="M27 53L25.5 57.5M25.5 57.5H29M25.5 57.5H23"
@@ -209,8 +302,8 @@ export function DuckAvatar({
       {/* Body & tail */}
       <path
         d="M12 37C10.5 34.5 11.2 31.5 13.8 31.2C16.2 31 18.2 33 20.5 33.4C23.5 33.8 25.2 30.8 29.8 30.8C36.8 30.8 44.5 34.5 45.2 42.2C45.8 49 40.5 54 31.8 54C22.4 54 14.8 48.2 12 37Z"
-        fill={palette.body}
-        stroke={outline}
+        fill={bodyFill}
+        stroke={palette.isRoyal ? "#facc15" : outline}
         strokeWidth="2.4"
         strokeLinejoin="round"
       />
@@ -245,8 +338,8 @@ export function DuckAvatar({
         cx="33.5"
         cy="23.5"
         r="10.2"
-        fill={palette.head}
-        stroke={outline}
+        fill={headFill}
+        stroke={palette.isRoyal ? "#facc15" : outline}
         strokeWidth="2.4"
       />
       {/* Head shade arc */}
@@ -408,6 +501,44 @@ export function DuckAvatar({
           <path d="M31.6 9.8L32.8 11.2L34.2 10L33.2 11.7L34.4 13L32.5 12.2L31.4 13.5L31.8 11.7L30.2 11Z" fill="#facc15" />
         </g>
       ) : null}
+
+      {resolved.accessory === "golden-top-hat" ? (
+        <g>
+          <path
+            d="M25.8 15.2L27.2 4.5H39.8L41.2 15.2Z"
+            fill="#111827"
+            stroke={outline}
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M26.2 12.4H40.8L41.1 15.1H25.9Z"
+            fill="#facc15"
+            stroke={outline}
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <rect
+            x="21.5"
+            y="14.5"
+            width="24"
+            height="3.1"
+            rx="1.5"
+            fill="#111827"
+            stroke="#facc15"
+            strokeWidth="1.5"
+          />
+          <line
+            x1="29.5"
+            y1="6.4"
+            x2="28.9"
+            y2="11.2"
+            stroke="#475569"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
     </svg>
   );
 
@@ -415,9 +546,18 @@ export function DuckAvatar({
     return svg;
   }
 
+  const activeFrame = resolved.frame ?? "default";
+  const frameClasses =
+    activeFrame === "supporter-gold"
+      ? "border-2 border-amber-400 bg-gradient-to-br from-[#1f1b10] to-[#12161d] shadow-[0_0_12px_rgba(250,204,21,0.28)]"
+      : activeFrame === "supporter-holo"
+        ? "border-2 border-cyan-300 bg-gradient-to-br from-[#162032] via-[#221836] to-[#13292b] shadow-[0_0_12px_rgba(56,189,248,0.28)]"
+        : "border border-[#262f3f] bg-[#141923]";
+
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#262f3f] bg-[#141923] ${className}`}
+      data-duck-frame={activeFrame}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl ${frameClasses} ${className}`}
       style={{ width: size + 10, height: size + 10 }}
     >
       {svg}

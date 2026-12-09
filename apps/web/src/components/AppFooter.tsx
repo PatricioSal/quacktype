@@ -36,6 +36,12 @@ export function AppFooter() {
         </p>
 
         <nav aria-label="Footer" className="flex flex-wrap items-center gap-4">
+          <Link
+            href="/support"
+            className="rounded transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Support
+          </Link>
           <a
             href={bugReportUrl}
             target="_blank"

@@ -1,13 +1,40 @@
 import { z } from "zod";
 
-export const ThemeIdSchema = z.enum([
+export const BuiltInThemeIdSchema = z.enum([
   "obsidian",
   "paper",
   "nord",
   "terminal",
   "warm-sand",
 ]);
+export type BuiltInThemeId = z.infer<typeof BuiltInThemeIdSchema>;
+
+export const ThemeIdSchema = z.enum([
+  "obsidian",
+  "paper",
+  "nord",
+  "terminal",
+  "warm-sand",
+  "custom",
+]);
 export type ThemeId = z.infer<typeof ThemeIdSchema>;
+
+export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+export type HexColor = z.infer<typeof HexColorSchema>;
+
+export const CustomThemePaletteSchema = z.object({
+  bg: HexColorSchema,
+  surface: HexColorSchema,
+  text: HexColorSchema,
+  accent: HexColorSchema,
+  error: HexColorSchema,
+  caret: HexColorSchema,
+  surfaceAlt: HexColorSchema.optional(),
+  border: HexColorSchema.optional(),
+  muted: HexColorSchema.optional(),
+  accentSecondary: HexColorSchema.optional(),
+});
+export type CustomThemePalette = z.infer<typeof CustomThemePaletteSchema>;
 
 export interface ThemePalette {
   readonly name: string;
@@ -23,7 +50,7 @@ export interface ThemePalette {
   readonly caret: string;
 }
 
-export const THEMES: Record<ThemeId, ThemePalette> = {
+export const THEMES: Record<BuiltInThemeId, ThemePalette> = {
   obsidian: {
     name: "Obsidian Dark",
     bg: "#0b0d11",
@@ -91,6 +118,118 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
   },
 };
 
+export const DEFAULT_CUSTOM_THEME: CustomThemePalette = {
+  bg: THEMES.obsidian.bg,
+  surface: THEMES.obsidian.surface,
+  text: THEMES.obsidian.text,
+  accent: THEMES.obsidian.accent,
+  error: THEMES.obsidian.error,
+  caret: THEMES.obsidian.caret,
+};
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.startsWith("#") ? hex.slice(1) : hex;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return [
+    Number.isFinite(r) ? r : 0,
+    Number.isFinite(g) ? g : 0,
+    Number.isFinite(b) ? b : 0,
+  ];
+}
+
+function toHexRgb(r: number, g: number, b: number): string {
+  const clamp = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+function mixHex(hexA: string, hexB: string, weightB: number): string {
+  const [r1, g1, b1] = parseHexRgb(hexA);
+  const [r2, g2, b2] = parseHexRgb(hexB);
+  const w = Math.max(0, Math.min(1, weightB));
+  return toHexRgb(
+    r1 + (r2 - r1) * w,
+    g1 + (g2 - g1) * w,
+    b1 + (b2 - b1) * w,
+  );
+}
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = parseHexRgb(hex).map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.03928
+      ? srgb / 12.92
+      : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+}
+
+/**
+ * Computes the WCAG 2.1 contrast ratio between two `#rrggbb` colors.
+ */
+export function computeContrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA);
+  const lumB = relativeLuminance(hexB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * Derives a complete CSS variable token set from a 6-color (or 10-color)
+ * custom theme configuration.
+ */
+export function deriveCustomThemeTokens(
+  custom: CustomThemePalette,
+): Omit<ThemePalette, "name"> {
+  const surfaceAlt =
+    custom.surfaceAlt ?? mixHex(custom.surface, custom.text, 0.07);
+  const border = custom.border ?? mixHex(custom.surface, custom.text, 0.18);
+  const muted = custom.muted ?? mixHex(custom.bg, custom.text, 0.52);
+  const accentSecondary =
+    custom.accentSecondary ?? mixHex(custom.accent, custom.text, 0.28);
+
+  return {
+    bg: custom.bg,
+    surface: custom.surface,
+    surfaceAlt,
+    border,
+    text: custom.text,
+    muted,
+    accent: custom.accent,
+    accentSecondary,
+    error: custom.error,
+    caret: custom.caret,
+  };
+}
+
+/**
+ * Resolves a human-friendly theme display name for built-in and custom themes.
+ */
+export function getThemeDisplayName(theme: ThemeId): string {
+  if (theme === "custom") {
+    return "Custom Theme";
+  }
+  return THEMES[theme].name;
+}
+
+export const CUSTOM_THEME_CSS_VARS = [
+  "--bg",
+  "--surface",
+  "--surface-alt",
+  "--border",
+  "--text",
+  "--muted",
+  "--accent",
+  "--accent-secondary",
+  "--error",
+  "--caret",
+] as const;
+
 export const DuckFinishSchema = z.enum([
   "mallard-teal",
   "classic-gold",
@@ -98,6 +237,8 @@ export const DuckFinishSchema = z.enum([
   "coral",
   "sakura-pink",
   "cyber-duck",
+  "royal-obsidian",
+  "iridescent-holo",
 ]);
 export type DuckFinish = z.infer<typeof DuckFinishSchema>;
 
@@ -108,6 +249,7 @@ export const DuckAccessorySchema = z.enum([
   "headphones",
   "beanie",
   "wizard-hat",
+  "golden-top-hat",
 ]);
 export type DuckAccessory = z.infer<typeof DuckAccessorySchema>;
 
@@ -115,13 +257,22 @@ export const DuckTrailSchema = z.enum([
   "minimal-line",
   "subtle-ripple",
   "sparks",
+  "gold-stardust",
 ]);
 export type DuckTrail = z.infer<typeof DuckTrailSchema>;
+
+export const DuckFrameSchema = z.enum([
+  "default",
+  "supporter-gold",
+  "supporter-holo",
+]);
+export type DuckFrame = z.infer<typeof DuckFrameSchema>;
 
 export const DuckCosmeticsSchema = z.object({
   finish: DuckFinishSchema,
   accessory: DuckAccessorySchema,
   trail: DuckTrailSchema,
+  frame: DuckFrameSchema.optional(),
 });
 export type DuckCosmetics = z.infer<typeof DuckCosmeticsSchema>;
 
@@ -132,6 +283,24 @@ export const DEFAULT_DUCK_COSMETICS: DuckCosmetics = {
 };
 
 export const CYBER_DUCK_UNLOCK_WPM_TENTHS = 1500;
+
+export const SUPPORTER_DUCK_FINISHES = [
+  "royal-obsidian",
+  "iridescent-holo",
+] as const satisfies readonly DuckFinish[];
+
+export const SUPPORTER_DUCK_ACCESSORIES = [
+  "golden-top-hat",
+] as const satisfies readonly DuckAccessory[];
+
+export const SUPPORTER_DUCK_TRAILS = [
+  "gold-stardust",
+] as const satisfies readonly DuckTrail[];
+
+export const SUPPORTER_DUCK_FRAMES = [
+  "supporter-gold",
+  "supporter-holo",
+] as const satisfies readonly DuckFrame[];
 
 const STANDARD_DUCK_FINISHES: readonly DuckFinish[] = [
   "mallard-teal",
@@ -199,8 +368,41 @@ export type FontSize = z.infer<typeof FontSizeSchema>;
 export const CaretStyleSchema = z.enum(["bar", "block", "underline"]);
 export type CaretStyle = z.infer<typeof CaretStyleSchema>;
 
+export const SoundPackSchema = z.enum([
+  "classic",
+  "thocky",
+  "tactile",
+  "typewriter",
+  "lofi",
+  "quack",
+]);
+export type SoundPack = z.infer<typeof SoundPackSchema>;
+
+export const SUPPORTER_SOUND_PACKS = [
+  "thocky",
+  "tactile",
+  "typewriter",
+  "lofi",
+] as const satisfies readonly SoundPack[];
+
+export const QUACK_UNLOCK_CLICKS = 15;
+
+export const PlayerBadgeSchema = z.enum(["supporter", "donor"]);
+export type PlayerBadge = z.infer<typeof PlayerBadgeSchema>;
+
+export const BadgeDisplayPreferenceSchema = z.enum([
+  "auto",
+  "supporter",
+  "donor",
+  "hidden",
+]);
+export type BadgeDisplayPreference = z.infer<
+  typeof BadgeDisplayPreferenceSchema
+>;
+
 export const VisualSettingsSchema = z.object({
   theme: ThemeIdSchema,
+  customTheme: CustomThemePaletteSchema.optional(),
   fontFamily: FontFamilySchema,
   fontSize: FontSizeSchema,
   caretStyle: CaretStyleSchema,
@@ -208,6 +410,9 @@ export const VisualSettingsSchema = z.object({
   showLiveWpm: z.boolean(),
   showLiveAccuracy: z.boolean(),
   soundEnabled: z.boolean(),
+  soundPack: SoundPackSchema.optional(),
+  quackUnlocked: z.boolean().optional(),
+  badgePreference: BadgeDisplayPreferenceSchema.optional(),
   duck: DuckCosmeticsSchema.optional(),
 });
 export type VisualSettings = z.infer<typeof VisualSettingsSchema>;
@@ -306,4 +511,179 @@ export function hasProAccess(
   identity: { plan?: Plan | null; role?: UserRole | null } | null | undefined,
 ): boolean {
   return identity?.plan === "pro" || identity?.role === "admin";
+}
+
+export const SUPPORTER_PACK_PRICE_CENTS = 500;
+export const MIN_TIP_CENTS = 100;
+export const MAX_TIP_CENTS = 50_000;
+
+export function isSupporterFinish(finish: DuckFinish | undefined): boolean {
+  return (
+    finish !== undefined &&
+    (SUPPORTER_DUCK_FINISHES as readonly string[]).includes(finish)
+  );
+}
+
+export function isSupporterAccessory(
+  accessory: DuckAccessory | undefined,
+): boolean {
+  return (
+    accessory !== undefined &&
+    (SUPPORTER_DUCK_ACCESSORIES as readonly string[]).includes(accessory)
+  );
+}
+
+export function isSupporterTrail(trail: DuckTrail | undefined): boolean {
+  return (
+    trail !== undefined &&
+    (SUPPORTER_DUCK_TRAILS as readonly string[]).includes(trail)
+  );
+}
+
+export function isSupporterFrame(frame: DuckFrame | undefined): boolean {
+  return (
+    frame !== undefined &&
+    (SUPPORTER_DUCK_FRAMES as readonly string[]).includes(frame)
+  );
+}
+
+export function isSupporterSoundPack(pack: SoundPack | undefined): boolean {
+  return (
+    pack !== undefined &&
+    (SUPPORTER_SOUND_PACKS as readonly string[]).includes(pack)
+  );
+}
+
+/**
+ * Returns true if a VisualSettings update requests any Supporter-gated theme,
+ * duck cosmetic, or sound pack without Pro/Admin entitlement.
+ * Note: `quackUnlocked` and `soundPack: "quack"` are free Easter eggs and
+ * never trigger a Pro check.
+ */
+export function hasUnauthorizedSupporterVisuals(
+  visual: VisualSettings | undefined,
+  isPro: boolean,
+): boolean {
+  if (!visual || isPro) {
+    return false;
+  }
+  if (visual.theme === "custom") {
+    return true;
+  }
+  if (isSupporterSoundPack(visual.soundPack)) {
+    return true;
+  }
+  if (visual.duck) {
+    if (
+      isSupporterFinish(visual.duck.finish) ||
+      isSupporterAccessory(visual.duck.accessory) ||
+      isSupporterTrail(visual.duck.trail) ||
+      isSupporterFrame(visual.duck.frame)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Strips any Supporter-only or earned-only (`cyber-duck`) cosmetics that the
+ * user is not entitled to wear, falling back cleanly to free defaults.
+ */
+export function sanitizeDuckForEntitlement(
+  duck: DuckCosmetics,
+  opts: { isPro: boolean; cyberDuckUnlocked: boolean },
+): DuckCosmetics {
+  let finish = duck.finish;
+  if (finish === "cyber-duck" && !opts.cyberDuckUnlocked) {
+    finish = "mallard-teal";
+  } else if (isSupporterFinish(finish) && !opts.isPro) {
+    finish = "mallard-teal";
+  }
+
+  const accessory =
+    isSupporterAccessory(duck.accessory) && !opts.isPro
+      ? "shades"
+      : duck.accessory;
+
+  const trail =
+    isSupporterTrail(duck.trail) && !opts.isPro ? "minimal-line" : duck.trail;
+
+  const frame =
+    isSupporterFrame(duck.frame) && !opts.isPro ? "default" : duck.frame;
+
+  return {
+    finish,
+    accessory,
+    trail,
+    ...(frame && frame !== "default" ? { frame } : {}),
+  };
+}
+
+/**
+ * Sanitizes persisted or hydrated VisualSettings against current server-side
+ * Pro, Cyber Duck, and Quack unlock entitlements.
+ */
+export function sanitizeVisualSettingsForEntitlement(
+  visual: VisualSettings,
+  opts: { isPro: boolean; cyberDuckUnlocked: boolean },
+): VisualSettings {
+  const nextTheme: ThemeId =
+    visual.theme === "custom" && !opts.isPro ? "obsidian" : visual.theme;
+
+  let nextSoundPack = visual.soundPack;
+  if (isSupporterSoundPack(nextSoundPack) && !opts.isPro) {
+    nextSoundPack = "classic";
+  } else if (nextSoundPack === "quack" && !visual.quackUnlocked) {
+    nextSoundPack = "classic";
+  }
+
+  const nextDuck = visual.duck
+    ? sanitizeDuckForEntitlement(visual.duck, opts)
+    : undefined;
+
+  return {
+    ...visual,
+    theme: nextTheme,
+    ...(nextSoundPack !== undefined ? { soundPack: nextSoundPack } : {}),
+    ...(nextDuck ? { duck: nextDuck } : {}),
+  };
+}
+
+/**
+ * Resolves the public badge (`"supporter" | "donor" | null`) to display for an
+ * account, respecting the user's `badgePreference` while preventing spoofing.
+ */
+export function resolveDisplayedBadge(input: {
+  plan?: Plan | null;
+  role?: UserRole | null;
+  isDonor?: boolean | null;
+  preference?: BadgeDisplayPreference | null;
+}): PlayerBadge | null {
+  const pref = input.preference ?? "auto";
+  if (pref === "hidden") {
+    return null;
+  }
+
+  const canWearSupporter = hasProAccess(input);
+  const canWearDonor = Boolean(input.isDonor);
+
+  if (pref === "donor") {
+    if (canWearDonor) return "donor";
+    return input.plan === "pro" ? "supporter" : null;
+  }
+
+  if (pref === "supporter") {
+    if (canWearSupporter) return "supporter";
+    return canWearDonor ? "donor" : null;
+  }
+
+  // "auto": prefer earned/paid Supporter over Donor (don't auto-tag non-pro Admins unless they tipped or opted in)
+  if (input.plan === "pro") {
+    return "supporter";
+  }
+  if (canWearDonor) {
+    return "donor";
+  }
+  return null;
 }

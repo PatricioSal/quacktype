@@ -1,6 +1,7 @@
 import {
   REALTIME_JWT_TTL_SECONDS,
   signRealtimeJwt,
+  type PlayerBadge,
   type RealtimeTokenResponse,
 } from "@typing-game/shared";
 import { resolveDisplayName } from "./display-name";
@@ -13,6 +14,7 @@ export interface RealtimeTokenRequestDeps {
   session: AuthenticatedUser | null;
   jwtSecret: string | null | undefined;
   cyberDuckUnlocked?: boolean;
+  badge?: PlayerBadge | null;
   nowSec?: number;
 }
 
@@ -56,6 +58,7 @@ export async function handleRealtimeTokenRequest(
       plan: deps.session.plan,
       role: deps.session.role,
       ...(deps.cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
+      ...(deps.badge ? { badge: deps.badge } : {}),
     },
     jwtSecret,
     { nowSec },

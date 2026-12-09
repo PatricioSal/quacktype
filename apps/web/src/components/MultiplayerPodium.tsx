@@ -14,7 +14,9 @@ import {
   formatDurationSeconds,
   formatWpm,
 } from "@/lib/format";
+import { ConfettiBurst } from "./ConfettiBurst";
 import { DuckAvatar } from "./DuckAvatar";
+import { PlayerBadge } from "./PlayerBadge";
 import { getPlayerDuck } from "./RaceTrack";
 import { WpmSparkline } from "./WpmSparkline";
 
@@ -27,6 +29,7 @@ export interface MultiplayerPodiumProps {
   completedSprint: CompletedSprint | null;
   sparklinePosition: LayoutConfig["sparklinePosition"];
   isGuestUser: boolean;
+  celebratePodium?: boolean;
   onRematch: () => void;
   onFindNewMatch: () => void;
   onLeave?: () => void;
@@ -88,6 +91,7 @@ export function MultiplayerPodium({
   completedSprint,
   sparklinePosition,
   isGuestUser,
+  celebratePodium = false,
   onRematch,
   onFindNewMatch,
   onLeave,
@@ -131,8 +135,9 @@ export function MultiplayerPodium({
       aria-label="Race podium"
       data-testid="multiplayer-podium"
       data-sparkline-position={sparklinePosition}
-      className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7"
+      className="relative flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7"
     >
+      <ConfettiBurst active={celebratePodium} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
         <div>
           <h2 className="text-lg font-bold tracking-tight text-[var(--text)]">
@@ -199,9 +204,12 @@ export function MultiplayerPodium({
                   {formatPlacement(place, player.status)}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[var(--text)]">
-                    {isSelf ? "You" : player.displayName}
-                  </p>
+                  <div className="flex items-center justify-center gap-1">
+                    <p className="truncate text-sm font-semibold text-[var(--text)]">
+                      {isSelf ? "You" : player.displayName}
+                    </p>
+                    <PlayerBadge badge={player.badge} variant="compact" />
+                  </div>
                   <p className="text-xs tabular-nums text-[var(--muted)]">
                     {formatWpm(player.wpmTenths)} WPM ·{" "}
                     {formatAccuracy(player.accuracyBps)} Acc
@@ -260,6 +268,7 @@ export function MultiplayerPodium({
                         >
                           {player.displayName}
                         </span>
+                        <PlayerBadge badge={player.badge} variant="compact" />
                         {isSelf ? (
                           <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                             You

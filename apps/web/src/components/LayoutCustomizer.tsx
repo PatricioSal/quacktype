@@ -489,9 +489,12 @@ export function LayoutCustomizer() {
               ) : null}
             </>
           ) : (
-            <span className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--muted)]">
-              Pro Required for Custom Layouts
-            </span>
+            <Link
+              href="/support"
+              className="inline-flex items-center rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Unlock with Supporter Pack ($5) →
+            </Link>
           )}
         </div>
       </div>

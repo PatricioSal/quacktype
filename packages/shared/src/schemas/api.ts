@@ -3,7 +3,10 @@ import {
   DisplayNameSchema,
   DuckCosmeticsSchema,
   LayoutConfigSchema,
+  MAX_TIP_CENTS,
+  MIN_TIP_CENTS,
   PlanSchema,
+  PlayerBadgeSchema,
   UserRoleSchema,
   VisualSettingsSchema,
 } from "./settings";
@@ -113,6 +116,7 @@ export const LeaderboardEntryDtoSchema = z.object({
   accuracyBps: z.number().int().min(0).max(10_000),
   achievedAt: z.string(),
   duck: DuckCosmeticsSchema.nullable().optional(),
+  badge: PlayerBadgeSchema.nullable().optional(),
 });
 export type LeaderboardEntryDto = z.infer<typeof LeaderboardEntryDtoSchema>;
 
@@ -142,6 +146,8 @@ export const PreferencesResponseSchema = z.object({
   plan: PlanSchema,
   role: UserRoleSchema,
   cyberDuckUnlocked: z.boolean().optional(),
+  isDonor: z.boolean().optional(),
+  totalDonatedCents: z.number().int().nonnegative().optional(),
 });
 export type PreferencesResponse = z.infer<typeof PreferencesResponseSchema>;
 
@@ -169,6 +175,7 @@ export const PersonalBestDtoSchema = z.object({
   accuracyBps: z.number().int().min(0).max(10_000),
   achievedAt: z.string(),
   duck: DuckCosmeticsSchema.nullable().optional(),
+  badge: PlayerBadgeSchema.nullable().optional(),
 });
 export type PersonalBestDto = z.infer<typeof PersonalBestDtoSchema>;
 
@@ -188,9 +195,46 @@ export const ProfileResponseSchema = z.object({
     image: z.string().nullable(),
     plan: PlanSchema,
     role: UserRoleSchema,
+    isDonor: z.boolean().optional(),
+    totalDonatedCents: z.number().int().nonnegative().optional(),
+    donatedAt: z.string().nullable().optional(),
+    badge: PlayerBadgeSchema.nullable().optional(),
   }),
   stats: UserStatsDtoSchema,
   personalBests: z.array(PersonalBestDtoSchema),
   recentMatches: z.array(RecentMatchDtoSchema),
 });
 export type ProfileResponse = z.infer<typeof ProfileResponseSchema>;
+
+export const BillingCheckoutRequestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("supporter_pack") }),
+  z.object({
+    kind: z.literal("tip"),
+    amountCents: z.number().int().min(MIN_TIP_CENTS).max(MAX_TIP_CENTS),
+  }),
+]);
+export type BillingCheckoutRequest = z.infer<
+  typeof BillingCheckoutRequestSchema
+>;
+
+export const BillingCheckoutResponseSchema = z.object({
+  checkoutUrl: z.string().url(),
+});
+export type BillingCheckoutResponse = z.infer<
+  typeof BillingCheckoutResponseSchema
+>;
+
+export const BillingConfirmRequestSchema = z.object({
+  sessionId: z.string().trim().min(4).max(200),
+});
+export type BillingConfirmRequest = z.infer<typeof BillingConfirmRequestSchema>;
+
+export const BillingConfirmResponseSchema = z.object({
+  status: z.enum(["completed", "pending"]),
+  plan: PlanSchema,
+  isDonor: z.boolean(),
+  totalDonatedCents: z.number().int().nonnegative(),
+});
+export type BillingConfirmResponse = z.infer<
+  typeof BillingConfirmResponseSchema
+>;

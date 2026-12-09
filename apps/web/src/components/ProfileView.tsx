@@ -22,6 +22,7 @@ import {
 import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
 import { DuckAvatar } from "@/components/DuckAvatar";
+import { PlayerBadge } from "@/components/PlayerBadge";
 import { useOptionalPreferences } from "@/components/PreferencesProvider";
 
 function MatchStatusBadge({ match }: { match: RecentMatchDto }) {
@@ -354,6 +355,7 @@ export function ProfileView() {
                   Admin
                 </span>
               ) : null}
+              <PlayerBadge badge={profile.user.badge} variant="pill" />
               <span
                 className={
                   profile.user.plan === "pro"
@@ -370,12 +372,20 @@ export function ProfileView() {
           </div>
         </div>
 
-        <Link
-          href="/settings"
-          className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        >
-          Settings
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/support"
+            className="inline-flex items-center rounded-lg border border-amber-400/45 bg-amber-400/10 px-3.5 py-2 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            {profile.user.plan === "pro" ? "Supporter · Tip" : "Support QuackType"}
+          </Link>
+          <Link
+            href="/settings"
+            className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            Settings
+          </Link>
+        </div>
       </section>
 
       {/* 2. Lifetime Stats Row (4 cards) */}

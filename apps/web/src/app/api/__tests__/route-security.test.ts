@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDatabase } from "@/db";
 import { schema, users } from "@/db/schema";
 import type { AuthenticatedUser } from "@/lib/session";
+import { POST as billingCheckoutRoutePost } from "../billing/checkout/route";
+import { POST as billingConfirmRoutePost } from "../billing/confirm/route";
+import { POST as billingWebhookRoutePost } from "../billing/webhook/route";
 import { POST as settleRoutePost } from "../internal/matches/settle/route";
 import { GET as leaderboardRouteGet } from "../leaderboard/route";
 import { PUT as preferencesRoutePut } from "../preferences/route";
@@ -202,6 +205,76 @@ describe("Custom API route guards, rate limits, and error boundaries", () => {
       }),
     );
     expect(settleRes.status).not.toBe(403);
+
+    // Billing checkout & confirm enforce same-origin; Stripe webhook does NOT enforce same-origin
+    getServerSessionMock.mockResolvedValue(alice);
+    const checkoutForbidden = await billingCheckoutRoutePost(
+      new Request("http://localhost:3000/api/billing/checkout", {
+        method: "POST",
+        headers: { Origin: "https://evil.example" },
+        body: JSON.stringify({ kind: "supporter_pack" }),
+      }),
+    );
+    expect(checkoutForbidden.status).toBe(403);
+
+    const confirmForbidden = await billingConfirmRoutePost(
+      new Request("http://localhost:3000/api/billing/confirm", {
+        method: "POST",
+        headers: { Origin: "https://evil.example" },
+        body: JSON.stringify({ sessionId: "cs_test_123" }),
+      }),
+    );
+    expect(confirmForbidden.status).toBe(403);
+
+    const webhookExternal = await billingWebhookRoutePost(
+      new Request("http://localhost:3000/api/billing/webhook", {
+        method: "POST",
+        headers: { Origin: "https://stripe.com" },
+        body: "{}",
+      }),
+    );
+    expect(webhookExternal.status).not.toBe(403);
+
+    const oversizedWebhook = await billingWebhookRoutePost(
+      new Request("http://localhost:3000/api/billing/webhook", {
+        method: "POST",
+        body: "x".repeat(270_000),
+      }),
+    );
+    expect(oversizedWebhook.status).toBe(413);
+    await expect(oversizedWebhook.json()).resolves.toEqual({
+      error: "PAYLOAD_TOO_LARGE",
+    });
+  });
+
+  it("enforces 10/min per-user rate limit on POST /api/billing/checkout", async () => {
+    getServerSessionMock.mockResolvedValue(alice);
+
+    for (let i = 0; i < 10; i++) {
+      const res = await billingCheckoutRoutePost(
+        new Request("http://localhost:3000/api/billing/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({}),
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+
+    const limitedRes = await billingCheckoutRoutePost(
+      new Request("http://localhost:3000/api/billing/checkout", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(limitedRes.status).toBe(429);
   });
 
   it("enforces 30/min per-user rate limit on singleplayer start/begin/finish and realtime token", async () => {

@@ -16,6 +16,7 @@ import {
   formatWpm,
   getDifficultyLabel,
 } from "@/lib/format";
+import { ConfettiBurst } from "./ConfettiBurst";
 import { WpmSparkline } from "./WpmSparkline";
 
 export interface MatchSettlementStatus {
@@ -29,6 +30,7 @@ export interface MatchResultsProps {
   summary: CompletedSprint;
   sparklinePosition?: LayoutConfig["sparklinePosition"];
   settlement?: MatchSettlementStatus;
+  celebratePb?: boolean;
   onRestart: () => void;
   onChangeDifficulty: (difficulty: Difficulty) => void;
   ref?: Ref<HTMLElement>;
@@ -58,6 +60,7 @@ export function MatchResults({
   summary,
   sparklinePosition = "bottom",
   settlement,
+  celebratePb = false,
   onRestart,
   onChangeDifficulty,
   ref,
@@ -73,8 +76,9 @@ export function MatchResults({
       aria-label="Sprint summary"
       data-testid="sprint-summary"
       data-sparkline-position={sparklinePosition}
-      className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 outline-none sm:p-8"
+      className="relative flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 outline-none sm:p-8"
     >
+      <ConfettiBurst active={celebratePb} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-[var(--text)]">

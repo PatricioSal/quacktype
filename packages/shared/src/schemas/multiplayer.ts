@@ -3,6 +3,7 @@ import {
   DisplayNameSchema,
   DuckCosmeticsSchema,
   PlanSchema,
+  PlayerBadgeSchema,
   UserRoleSchema,
 } from "./settings";
 import { DifficultySchema, TelemetrySummarySchema } from "./telemetry";
@@ -104,6 +105,7 @@ export const RealtimeJwtPayloadSchema = z.object({
   plan: PlanSchema,
   role: UserRoleSchema,
   cyberDuckUnlocked: z.boolean().optional(),
+  badge: PlayerBadgeSchema.nullable().optional(),
   iat: z.number().int().nonnegative(),
   exp: z.number().int().nonnegative(),
 });
@@ -131,6 +133,7 @@ export const RoomPlayerStateSchema = z.object({
   durationMs: z.number().int().nonnegative().nullable(),
   finishedAt: z.number().int().nonnegative().nullable().optional(),
   duck: DuckCosmeticsSchema.optional(),
+  badge: PlayerBadgeSchema.nullable().optional(),
 });
 export type RoomPlayerState = z.infer<typeof RoomPlayerStateSchema>;
 

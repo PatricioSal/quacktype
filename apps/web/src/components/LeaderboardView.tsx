@@ -23,6 +23,7 @@ import {
 } from "@/lib/format";
 import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 import { DuckAvatar } from "./DuckAvatar";
+import { PlayerBadge } from "./PlayerBadge";
 import { useOptionalPreferences } from "./PreferencesProvider";
 
 function RankBadge({ rank }: { rank: number }) {
@@ -391,9 +392,12 @@ export function LeaderboardView() {
                   <div className="flex items-center gap-3.5">
                     <DuckAvatar duck={resolveEntryDuck(entry)} size={48} framed />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-[var(--muted)]">
-                        {entry.displayName}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-xs font-medium text-[var(--muted)]">
+                          {entry.displayName}
+                        </p>
+                        <PlayerBadge badge={entry.badge} variant="compact" />
+                      </div>
                       <div className="mt-0.5 flex items-baseline gap-1.5">
                         <span className="text-xl font-bold tabular-nums text-[var(--text)]">
                           {formatWpm(entry.bestWpmTenths)}
@@ -461,6 +465,7 @@ export function LeaderboardView() {
                               framed
                             />
                             <span className="truncate">{entry.displayName}</span>
+                            <PlayerBadge badge={entry.badge} variant="compact" />
                             {isCurrentUser ? (
                               <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                                 You

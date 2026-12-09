@@ -1,29 +1,44 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
+  DEFAULT_CUSTOM_THEME,
   DisplayNameSchema,
+  QUACK_UNLOCK_CLICKS,
   THEMES,
+  computeContrastRatio,
+  getThemeDisplayName,
   resolveDuckCosmetics,
+  type BadgeDisplayPreference,
+  type BuiltInThemeId,
   type CaretStyle,
+  type CustomThemePalette,
   type DuckAccessory,
   type DuckFinish,
+  type DuckFrame,
   type DuckTrail,
   type FontFamily,
   type FontSize,
-  type ThemeId,
+  type SoundPack,
 } from "@typing-game/shared";
 import {
   DUCK_ACCESSORY_OPTIONS,
   DUCK_FINISH_OPTIONS,
+  DUCK_FRAME_OPTIONS,
   DUCK_TRAIL_OPTIONS,
   DuckAvatar,
 } from "./DuckAvatar";
 import { usePreferences } from "./PreferencesProvider";
-import { playKeyClick } from "../lib/sound";
+import { DuckTrailEffect, getTrailBarBackground } from "./RaceTrack";
+import {
+  SOUND_PACK_OPTIONS,
+  playFinishChime,
+  playKeyClick,
+} from "../lib/sound";
 
 const THEME_OPTIONS: readonly {
-  id: ThemeId;
+  id: BuiltInThemeId;
   label: string;
   subtitle: string;
 }[] = [
@@ -73,6 +88,38 @@ const CARET_OPTIONS: readonly { id: CaretStyle; label: string }[] = [
   { id: "bar", label: "Bar" },
   { id: "block", label: "Block" },
   { id: "underline", label: "Underline" },
+];
+
+const BADGE_PREFERENCE_OPTIONS: readonly {
+  id: BadgeDisplayPreference;
+  label: string;
+}[] = [
+  { id: "auto", label: "Auto" },
+  { id: "supporter", label: "Supporter" },
+  { id: "donor", label: "Donor" },
+  { id: "hidden", label: "Hidden" },
+];
+
+const CUSTOM_THEME_CORE_FIELDS: readonly {
+  key: "bg" | "surface" | "text" | "accent" | "caret" | "error";
+  label: string;
+}[] = [
+  { key: "bg", label: "Background" },
+  { key: "surface", label: "Surface" },
+  { key: "text", label: "Text" },
+  { key: "accent", label: "Accent" },
+  { key: "caret", label: "Caret" },
+  { key: "error", label: "Error" },
+];
+
+const CUSTOM_THEME_ADVANCED_FIELDS: readonly {
+  key: "surfaceAlt" | "border" | "muted" | "accentSecondary";
+  label: string;
+}[] = [
+  { key: "surfaceAlt", label: "Surface Alt" },
+  { key: "border", label: "Border" },
+  { key: "muted", label: "Muted Text" },
+  { key: "accentSecondary", label: "Secondary Accent" },
 ];
 
 function formatNameValidationError(raw: string): string {
@@ -146,14 +193,32 @@ function ToggleRow({
  * Right column controls My Duck (finish, accessory, race trail) with a split dark/light proof stage.
  */
 export function VisualSettingsPanel() {
-  const { guest, updateGuestName, visual, updateVisual, cyberDuckUnlocked } =
-    usePreferences();
+  const {
+    guest,
+    updateGuestName,
+    visual,
+    updateVisual,
+    cyberDuckUnlocked,
+    canCustomizeLayout,
+    isDonor,
+    quackUnlocked,
+    unlockQuack,
+  } = usePreferences();
 
   const [draftName, setDraftName] = useState<string>(guest.displayName);
   const [nameError, setNameError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [showAdvancedTheme, setShowAdvancedTheme] = useState<boolean>(false);
+  const [quackUnlockNotice, setQuackUnlockNotice] = useState<string | null>(
+    null,
+  );
+  const testSoundClicksRef = useRef<number>(0);
 
   const duck = resolveDuckCosmetics(visual.duck);
+  const activeSoundPack: SoundPack = visual.soundPack ?? "classic";
+  const customTheme: CustomThemePalette =
+    visual.customTheme ?? DEFAULT_CUSTOM_THEME;
+  const contrastRatio = computeContrastRatio(customTheme.bg, customTheme.text);
 
   useEffect(() => {
     setDraftName(guest.displayName);
@@ -178,23 +243,117 @@ export function VisualSettingsPanel() {
     const nextEnabled = !visual.soundEnabled;
     updateVisual({ soundEnabled: nextEnabled });
     if (nextEnabled) {
-      playKeyClick("normal");
+      playKeyClick("normal", activeSoundPack);
     }
+  };
+
+  const handleTestSoundClick = () => {
+    if (!quackUnlocked) {
+      testSoundClicksRef.current += 1;
+      if (testSoundClicksRef.current >= QUACK_UNLOCK_CLICKS) {
+        unlockQuack();
+        playFinishChime("quack");
+        setQuackUnlockNotice("Secret unlocked: Quack keystroke sound!");
+        return;
+      }
+    }
+    playKeyClick("normal", activeSoundPack);
+  };
+
+  const handleSelectCustomTheme = () => {
+    if (!canCustomizeLayout) {
+      return;
+    }
+    updateVisual({
+      theme: "custom",
+      customTheme: visual.customTheme ?? DEFAULT_CUSTOM_THEME,
+    });
+  };
+
+  const handleUpdateCustomColor = (
+    key: keyof CustomThemePalette,
+    value: string,
+  ) => {
+    if (!canCustomizeLayout) {
+      return;
+    }
+    updateVisual({
+      theme: "custom",
+      customTheme: {
+        ...customTheme,
+        [key]: value,
+      },
+    });
+  };
+
+  const handleSeedCustomFromPreset = (presetId: BuiltInThemeId) => {
+    if (!canCustomizeLayout) {
+      return;
+    }
+    const base = THEMES[presetId];
+    updateVisual({
+      theme: "custom",
+      customTheme: {
+        bg: base.bg,
+        surface: base.surface,
+        text: base.text,
+        accent: base.accent,
+        error: base.error,
+        caret: base.caret,
+      },
+    });
   };
 
   const updateDuckFinish = (finish: DuckFinish) => {
     if (finish === "cyber-duck" && !cyberDuckUnlocked) {
       return;
     }
+    const option = DUCK_FINISH_OPTIONS.find((item) => item.id === finish);
+    if (option?.supporterOnly && !canCustomizeLayout) {
+      return;
+    }
     updateVisual({ duck: { ...duck, finish } });
   };
 
   const updateDuckAccessory = (accessory: DuckAccessory) => {
+    const option = DUCK_ACCESSORY_OPTIONS.find((item) => item.id === accessory);
+    if (option?.supporterOnly && !canCustomizeLayout) {
+      return;
+    }
     updateVisual({ duck: { ...duck, accessory } });
   };
 
   const updateDuckTrail = (trail: DuckTrail) => {
+    const option = DUCK_TRAIL_OPTIONS.find((item) => item.id === trail);
+    if (option?.supporterOnly && !canCustomizeLayout) {
+      return;
+    }
     updateVisual({ duck: { ...duck, trail } });
+  };
+
+  const updateDuckFrame = (frame: DuckFrame) => {
+    const option = DUCK_FRAME_OPTIONS.find((item) => item.id === frame);
+    if (option?.supporterOnly && !canCustomizeLayout) {
+      return;
+    }
+    updateVisual({
+      duck: {
+        ...duck,
+        ...(frame === "default" ? { frame: undefined } : { frame }),
+      },
+    });
+  };
+
+  const updateSoundPack = (pack: SoundPack) => {
+    const option = SOUND_PACK_OPTIONS.find((item) => item.id === pack);
+    if (option?.supporterOnly && !canCustomizeLayout) {
+      return;
+    }
+    if (pack === "quack" && !quackUnlocked) {
+      return;
+    }
+    updateVisual({ soundPack: pack });
+    playKeyClick("normal", pack);
   };
 
   return (
@@ -231,7 +390,7 @@ export function VisualSettingsPanel() {
                   Page Theme
                 </h3>
                 <span className="text-xs text-[var(--muted)]">
-                  {THEMES[visual.theme].name}
+                  {getThemeDisplayName(visual.theme)}
                 </span>
               </div>
 
@@ -309,7 +468,201 @@ export function VisualSettingsPanel() {
                     </button>
                   );
                 })}
+
+                {/* Custom Supporter Theme Option */}
+                <button
+                  type="button"
+                  disabled={!canCustomizeLayout}
+                  data-theme-option="custom"
+                  aria-pressed={visual.theme === "custom"}
+                  onClick={handleSelectCustomTheme}
+                  className={`flex flex-col items-start gap-2 rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    !canCustomizeLayout
+                      ? "cursor-not-allowed border-[var(--border)] bg-[var(--bg)]/40 opacity-70"
+                      : visual.theme === "custom"
+                        ? "border-[var(--accent)] bg-[var(--surface-alt)]"
+                        : "border-[var(--border)] bg-[var(--bg)]/60 hover:border-[var(--accent)]/50"
+                  }`}
+                >
+                  <div
+                    className="relative flex w-full flex-col gap-1.5 rounded-md border p-2"
+                    style={{
+                      backgroundColor: customTheme.bg,
+                      borderColor: "var(--border)",
+                    }}
+                    aria-hidden="true"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-6 rounded-sm border border-white/15"
+                        style={{ backgroundColor: customTheme.surface }}
+                      />
+                      <span
+                        className="h-2 w-8 rounded-sm opacity-75"
+                        style={{ backgroundColor: customTheme.text }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-7 rounded-full"
+                        style={{ backgroundColor: customTheme.accent }}
+                      />
+                      <span
+                        className="h-2 w-3 rounded-full"
+                        style={{ backgroundColor: customTheme.error }}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="truncate text-xs font-semibold text-[var(--text)]">
+                      Custom
+                    </span>
+                    {!canCustomizeLayout ? (
+                      <span className="rounded border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300">
+                        Supporter
+                      </span>
+                    ) : visual.theme === "custom" ? (
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[#0b0d11]"
+                      >
+                        ✓
+                      </span>
+                    ) : null}
+                  </div>
+                </button>
               </div>
+
+              {!canCustomizeLayout ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-xs">
+                  <span className="text-[var(--muted)]">
+                    Want to design your own page color palette?
+                  </span>
+                  <Link
+                    href="/support"
+                    className="font-semibold text-amber-300 underline-offset-2 hover:underline"
+                  >
+                    Unlock Custom Themes ($5) →
+                  </Link>
+                </div>
+              ) : null}
+
+              {canCustomizeLayout && visual.theme === "custom" ? (
+                <div
+                  data-testid="custom-theme-builder"
+                  className="space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface-alt)]/40 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--text)]">
+                      Custom Theme Builder
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        data-testid="custom-theme-contrast"
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                          contrastRatio >= 4.5
+                            ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
+                            : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
+                        }`}
+                      >
+                        Contrast {contrastRatio.toFixed(1)}:1
+                        {contrastRatio < 4.5 ? " (Low)" : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSeedCustomFromPreset("obsidian")}
+                        className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--text)]"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {CUSTOM_THEME_CORE_FIELDS.map((field) => (
+                      <label
+                        key={field.key}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="text-[var(--text)]">{field.label}</span>
+                        <input
+                          type="color"
+                          aria-label={`Custom ${field.label}`}
+                          value={customTheme[field.key]}
+                          onChange={(event) =>
+                            handleUpdateCustomColor(
+                              field.key,
+                              event.target.value,
+                            )
+                          }
+                          className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-[var(--muted)]">
+                        Start from:
+                      </span>
+                      {THEME_OPTIONS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => handleSeedCustomFromPreset(preset.id)}
+                          className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
+                        >
+                          {preset.label.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedTheme((prev) => !prev)}
+                      className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                    >
+                      {showAdvancedTheme ? "Hide advanced" : "Advanced tokens"}
+                    </button>
+                  </div>
+
+                  {showAdvancedTheme ? (
+                    <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--border)] pt-3">
+                      {CUSTOM_THEME_ADVANCED_FIELDS.map((field) => (
+                        <label
+                          key={field.key}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)]/60 px-2.5 py-1.5 text-xs"
+                        >
+                          <span className="text-[var(--muted)]">
+                            {field.label}
+                          </span>
+                          <input
+                            type="color"
+                            aria-label={`Custom ${field.label}`}
+                            value={
+                              customTheme[field.key] ??
+                              (field.key === "surfaceAlt"
+                                ? THEMES.obsidian.surfaceAlt
+                                : field.key === "border"
+                                  ? THEMES.obsidian.border
+                                  : field.key === "muted"
+                                    ? THEMES.obsidian.muted
+                                    : THEMES.obsidian.accentSecondary)
+                            }
+                            onChange={(event) =>
+                              handleUpdateCustomColor(
+                                field.key,
+                                event.target.value,
+                              )
+                            }
+                            className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             {/* Typography & Caret */}
@@ -460,9 +813,56 @@ export function VisualSettingsPanel() {
               <div className="relative z-10 mt-4 drop-shadow-md">
                 <DuckAvatar
                   duck={duck}
-                  size={100}
+                  size={88}
+                  framed
                   label={`Duck preview: ${duck.finish} with ${duck.accessory}`}
                 />
+              </div>
+            </div>
+
+            {/* Live Mini Race Track Preview */}
+            <div
+              data-testid="duck-trail-preview"
+              data-duck-trail={duck.trail}
+              className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 px-3.5 py-2.5"
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[var(--muted)]">
+                  Race Track Preview
+                </span>
+                <span className="font-mono text-[var(--accent)]">
+                  {DUCK_TRAIL_OPTIONS.find((t) => t.id === duck.trail)?.label ??
+                    "Minimal Line"}
+                </span>
+              </div>
+              <div className="relative flex items-center pt-2 pb-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]/80">
+                  <div
+                    className="h-full w-[68%] rounded-full transition-all duration-200"
+                    style={{
+                      background: getTrailBarBackground(
+                        duck.trail,
+                        "var(--accent)",
+                      ),
+                    }}
+                  />
+                </div>
+                <DuckTrailEffect
+                  trail={duck.trail}
+                  progressPercent={68}
+                  testId="duck-trail-preview-effect"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-1.5 -translate-x-1/2"
+                  style={{ left: "68%" }}
+                >
+                  <DuckAvatar
+                    duck={duck}
+                    size={24}
+                    testId="duck-trail-preview-avatar"
+                  />
+                </div>
               </div>
             </div>
 
@@ -477,8 +877,11 @@ export function VisualSettingsPanel() {
                 className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
               >
                 {DUCK_FINISH_OPTIONS.map((option) => {
-                  const isLocked =
+                  const isCyberLocked =
                     option.id === "cyber-duck" && !cyberDuckUnlocked;
+                  const isSupporterLocked =
+                    Boolean(option.supporterOnly) && !canCustomizeLayout;
+                  const isLocked = isCyberLocked || isSupporterLocked;
                   const isSelected = !isLocked && duck.finish === option.id;
                   return (
                     <button
@@ -540,9 +943,13 @@ export function VisualSettingsPanel() {
                       <span className="text-xs font-medium leading-tight">
                         {option.label}
                       </span>
-                      {isLocked ? (
+                      {isCyberLocked ? (
                         <span className="text-[10px] leading-none text-[var(--muted)]">
                           150 WPM · Locked
+                        </span>
+                      ) : isSupporterLocked ? (
+                        <span className="text-[10px] leading-none text-amber-300">
+                          Supporter
                         </span>
                       ) : null}
                     </button>
@@ -562,21 +969,31 @@ export function VisualSettingsPanel() {
                 className="grid grid-cols-2 gap-2 sm:grid-cols-3"
               >
                 {DUCK_ACCESSORY_OPTIONS.map((option) => {
-                  const isSelected = duck.accessory === option.id;
+                  const isLocked =
+                    Boolean(option.supporterOnly) && !canCustomizeLayout;
+                  const isSelected = !isLocked && duck.accessory === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
+                      disabled={isLocked}
                       data-duck-accessory-option={option.id}
                       aria-pressed={isSelected}
                       onClick={() => updateDuckAccessory(option.id)}
-                      className={`flex items-center justify-center rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                        isSelected
-                          ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
-                          : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
+                      className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        isLocked
+                          ? "cursor-not-allowed border-[var(--border)] bg-[var(--bg)]/40 text-[var(--muted)] opacity-60"
+                          : isSelected
+                            ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
+                            : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
                       }`}
                     >
                       <span className="whitespace-nowrap">{option.label}</span>
+                      {isLocked ? (
+                        <span className="text-[9px] uppercase text-amber-300">
+                          Pro
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -591,23 +1008,110 @@ export function VisualSettingsPanel() {
               <div
                 role="group"
                 aria-label="Race trail"
-                className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)]/60 p-1"
+                className="grid grid-cols-2 gap-2 sm:grid-cols-4"
               >
                 {DUCK_TRAIL_OPTIONS.map((option) => {
-                  const isSelected = duck.trail === option.id;
+                  const isLocked =
+                    Boolean(option.supporterOnly) && !canCustomizeLayout;
+                  const isSelected = !isLocked && duck.trail === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
+                      disabled={isLocked}
+                      data-duck-trail-option={option.id}
                       aria-pressed={isSelected}
                       onClick={() => updateDuckTrail(option.id)}
-                      className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                        isSelected
-                          ? "bg-[var(--surface-alt)] text-[var(--accent)]"
-                          : "text-[var(--muted)] hover:text-[var(--text)]"
+                      className={`flex flex-col items-center gap-1.5 rounded-lg border px-2 py-2 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        isLocked
+                          ? "cursor-not-allowed border-[var(--border)] bg-[var(--bg)]/40 text-[var(--muted)] opacity-75"
+                          : isSelected
+                            ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
+                            : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
                       }`}
                     >
-                      {option.label}
+                      <span
+                        aria-hidden="true"
+                        className="relative flex h-5 w-full items-center justify-center rounded border border-[var(--border)]/70 bg-[#0b0d11] px-2"
+                      >
+                        <span
+                          className="h-1 w-full rounded-full"
+                          style={{
+                            background: getTrailBarBackground(
+                              option.id,
+                              "#64748b",
+                            ),
+                          }}
+                        />
+                        {option.id === "subtle-ripple" ? (
+                          <span className="ml-1 text-[10px] font-bold text-cyan-300">
+                            ≈
+                          </span>
+                        ) : option.id === "sparks" ? (
+                          <span className="ml-1 text-[10px] font-bold text-amber-300">
+                            ✦⚡
+                          </span>
+                        ) : option.id === "gold-stardust" ? (
+                          <span className="ml-1 text-[10px] font-bold text-amber-300">
+                            ★✦
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="leading-tight">{option.label}</span>
+                      {isLocked ? (
+                        <span className="text-[9px] uppercase text-amber-300">
+                          Supporter
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Portrait Frame */}
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+                Portrait Frame
+              </h3>
+              <div
+                role="group"
+                aria-label="Duck portrait frame"
+                className="grid grid-cols-3 gap-2"
+              >
+                {DUCK_FRAME_OPTIONS.map((option) => {
+                  const isLocked =
+                    Boolean(option.supporterOnly) && !canCustomizeLayout;
+                  const activeFrame = duck.frame ?? "default";
+                  const isSelected = !isLocked && activeFrame === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      disabled={isLocked}
+                      data-duck-frame-option={option.id}
+                      aria-pressed={isSelected}
+                      onClick={() => updateDuckFrame(option.id)}
+                      className={`flex flex-col items-center gap-1.5 rounded-lg border px-2 py-2 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        isLocked
+                          ? "cursor-not-allowed border-[var(--border)] bg-[var(--bg)]/40 text-[var(--muted)] opacity-75"
+                          : isSelected
+                            ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
+                            : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
+                      }`}
+                    >
+                      <DuckAvatar
+                        duck={{ ...duck, frame: option.id }}
+                        size={28}
+                        framed
+                        testId={`duck-frame-preview-${option.id}`}
+                      />
+                      <span className="leading-tight">{option.label}</span>
+                      {isLocked ? (
+                        <span className="text-[9px] uppercase text-amber-300">
+                          Supporter
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -652,7 +1156,7 @@ export function VisualSettingsPanel() {
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
-              <span>{THEMES[visual.theme].name}</span>
+              <span>{getThemeDisplayName(visual.theme)}</span>
               <span aria-hidden="true">·</span>
               <span className="uppercase">{visual.fontSize}</span>
               <span aria-hidden="true">·</span>
@@ -802,7 +1306,7 @@ export function VisualSettingsPanel() {
               extraAction={
                 <button
                   type="button"
-                  onClick={() => playKeyClick("normal")}
+                  onClick={handleTestSoundClick}
                   className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   Test sound
@@ -810,6 +1314,116 @@ export function VisualSettingsPanel() {
               }
             />
           </div>
+
+          {quackUnlockNotice ? (
+            <p
+              role="status"
+              data-testid="quack-unlock-toast"
+              className="rounded-lg border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-3.5 py-2 text-xs font-semibold text-[var(--accent)]"
+            >
+              {quackUnlockNotice}
+            </p>
+          ) : null}
+
+          {/* Keystroke Sound Pack Selector */}
+          <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/35 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--text)]">
+                Keystroke Sound Pack
+              </span>
+              {!canCustomizeLayout ? (
+                <Link
+                  href="/support"
+                  className="text-[11px] font-medium text-amber-300 hover:underline"
+                >
+                  Unlock 4 supporter packs →
+                </Link>
+              ) : null}
+            </div>
+            <div
+              role="group"
+              aria-label="Keystroke sound pack"
+              className="flex flex-wrap gap-2"
+            >
+              {SOUND_PACK_OPTIONS.filter(
+                (pack) => !pack.secret || quackUnlocked,
+              ).map((pack) => {
+                const isLocked =
+                  Boolean(pack.supporterOnly) && !canCustomizeLayout;
+                const isSelected = !isLocked && activeSoundPack === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    disabled={isLocked}
+                    data-sound-pack={pack.id}
+                    aria-pressed={isSelected}
+                    onClick={() => updateSoundPack(pack.id)}
+                    title={pack.description}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      isLocked
+                        ? "cursor-not-allowed border-[var(--border)] bg-[var(--bg)]/40 text-[var(--muted)] opacity-60"
+                        : isSelected
+                          ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)]"
+                          : "border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:border-[var(--accent)]/50"
+                    }`}
+                  >
+                    <span>{pack.label}</span>
+                    {pack.secret ? (
+                      <span className="rounded bg-amber-400/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-300">
+                        Secret
+                      </span>
+                    ) : isLocked ? (
+                      <span className="text-[9px] uppercase text-amber-300">
+                        Pro
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Supporter / Donor Badge Visibility */}
+          {canCustomizeLayout || isDonor ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/35 p-3.5">
+              <div>
+                <div className="text-xs font-medium text-[var(--text)]">
+                  Supporter &amp; Donor Badge
+                </div>
+                <p className="text-[11px] text-[var(--muted)]">
+                  Choose which badge displays on leaderboards, lobbies, and podiums.
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label="Badge display preference"
+                className="flex flex-wrap gap-1.5"
+              >
+                {BADGE_PREFERENCE_OPTIONS.map((option) => {
+                  const activePref = visual.badgePreference ?? "auto";
+                  const isSelected = activePref === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() =>
+                        updateVisual({ badgePreference: option.id })
+                      }
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        isSelected
+                          ? "border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)]"
+                          : "border-[var(--border)] bg-[var(--bg)]/60 text-[var(--muted)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </section>

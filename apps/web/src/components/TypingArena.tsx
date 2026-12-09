@@ -95,7 +95,7 @@ export function TypingArena({
   initialDifficulty = "easy",
   onComplete,
 }: TypingArenaProps) {
-  const { visual, activeLayout } = usePreferences();
+  const { visual, activeLayout, canCustomizeLayout } = usePreferences();
   const { user } = useAuthSession();
 
   const [difficulty, setDifficulty] = useState<Difficulty>(initialDifficulty);
@@ -456,7 +456,10 @@ export function TypingArena({
       if (visual.soundEnabled) {
         const isErrorKeystroke =
           next.errorTimestampsMs.length > prev.errorTimestampsMs.length;
-        playKeyClick(isErrorKeystroke ? "error" : "normal");
+        playKeyClick(
+          isErrorKeystroke ? "error" : "normal",
+          visual.soundPack ?? "classic",
+        );
       }
 
       if (
@@ -735,6 +738,9 @@ export function TypingArena({
               summary={completedSprint}
               sparklinePosition={activeLayout.sparklinePosition}
               settlement={settlement}
+              celebratePb={
+                canCustomizeLayout && Boolean(settlement?.isNewPersonalBest)
+              }
               onRestart={handleRestart}
               onChangeDifficulty={handleDifficultyChange}
             />

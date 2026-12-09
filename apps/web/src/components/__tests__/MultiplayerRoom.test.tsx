@@ -676,6 +676,11 @@ describe("MultiplayerRoom", () => {
         role: "user",
         canCustomizeLayout: true,
         cyberDuckUnlocked: false,
+        isDonor: false,
+        totalDonatedCents: 0,
+        quackUnlocked: false,
+        unlockQuack: vi.fn(),
+        refreshEntitlements: vi.fn(async () => {}),
       });
 
     const seed = 3333;
@@ -775,6 +780,11 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: true,
       cyberDuckUnlocked: false,
+      isDonor: false,
+      totalDonatedCents: 0,
+      quackUnlocked: false,
+      unlockQuack: vi.fn(),
+      refreshEntitlements: vi.fn(async () => {}),
     });
 
     rerender(
@@ -1039,6 +1049,11 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: false,
       cyberDuckUnlocked: false,
+      isDonor: false,
+      totalDonatedCents: 0,
+      quackUnlocked: false,
+      unlockQuack: vi.fn(),
+      refreshEntitlements: vi.fn(async () => {}),
     });
 
     const seed = 10101;
@@ -1217,6 +1232,11 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: true,
       cyberDuckUnlocked: false,
+      isDonor: false,
+      totalDonatedCents: 0,
+      quackUnlocked: false,
+      unlockQuack: vi.fn(),
+      refreshEntitlements: vi.fn(async () => {}),
     });
 
     const seed = 20202;
@@ -1534,6 +1554,11 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: false,
       cyberDuckUnlocked: false,
+      isDonor: false,
+      totalDonatedCents: 0,
+      quackUnlocked: false,
+      unlockQuack: vi.fn(),
+      refreshEntitlements: vi.fn(async () => {}),
     });
 
     const sockets: MockWebSocket[] = [];

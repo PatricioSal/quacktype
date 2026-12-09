@@ -316,7 +316,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(customLayoutRes).toEqual({
       status: 403,
       body: {
-        error: "Pro subscription required for custom layouts",
+        error: "Supporter Pack or Pro access required for custom layouts, themes, and supporter cosmetics",
         code: "PRO_REQUIRED",
       },
     });
@@ -336,7 +336,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(smuggledMinimalRes).toEqual({
       status: 403,
       body: {
-        error: "Pro subscription required for custom layouts",
+        error: "Supporter Pack or Pro access required for custom layouts, themes, and supporter cosmetics",
         code: "PRO_REQUIRED",
       },
     });
@@ -354,7 +354,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(smuggledArenaRes).toEqual({
       status: 403,
       body: {
-        error: "Pro subscription required for custom layouts",
+        error: "Supporter Pack or Pro access required for custom layouts, themes, and supporter cosmetics",
         code: "PRO_REQUIRED",
       },
     });
@@ -373,7 +373,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(staleSessionRes).toEqual({
       status: 403,
       body: {
-        error: "Pro subscription required for custom layouts",
+        error: "Supporter Pack or Pro access required for custom layouts, themes, and supporter cosmetics",
         code: "PRO_REQUIRED",
       },
     });
@@ -392,7 +392,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(staleAdminRes).toEqual({
       status: 403,
       body: {
-        error: "Pro subscription required for custom layouts",
+        error: "Supporter Pack or Pro access required for custom layouts, themes, and supporter cosmetics",
         code: "PRO_REQUIRED",
       },
     });
@@ -567,5 +567,89 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     if (unlockedGet.status !== 200) throw new Error("Expected 200");
     expect(unlockedGet.body.cyberDuckUnlocked).toBe(true);
     expect(unlockedGet.body.visualSettings.duck?.finish).toBe("cyber-duck");
+  });
+
+  it("gates custom themes, supporter cosmetics, and supporter sound packs behind Pro while allowing secret Quack for free users", async () => {
+    // Free user rejected on custom theme, supporter cosmetics, and supporter sound pack
+    for (const badVisual of [
+      { ...DEFAULT_VISUAL_SETTINGS, theme: "custom" as const },
+      { ...DEFAULT_VISUAL_SETTINGS, soundPack: "thocky" as const },
+      {
+        ...DEFAULT_VISUAL_SETTINGS,
+        duck: {
+          finish: "royal-obsidian" as const,
+          accessory: "golden-top-hat" as const,
+          trail: "gold-stardust" as const,
+          frame: "supporter-gold" as const,
+        },
+      },
+    ]) {
+      const blocked = await handleUpdatePreferences(
+        { visualSettings: badVisual },
+        { db, session: freeUser },
+      );
+      expect(blocked.status).toBe(403);
+    }
+
+    // Free user IS allowed to unlock and use the secret Quack keystroke sound
+    const quackRes = await handleUpdatePreferences(
+      {
+        visualSettings: {
+          ...DEFAULT_VISUAL_SETTINGS,
+          quackUnlocked: true,
+          soundPack: "quack",
+        },
+      },
+      { db, session: freeUser },
+    );
+    expect(quackRes.status).toBe(200);
+    if (quackRes.status !== 200) throw new Error("Expected 200");
+    expect(quackRes.body.visualSettings.quackUnlocked).toBe(true);
+    expect(quackRes.body.visualSettings.soundPack).toBe("quack");
+
+    // Pro user can save custom theme + supporter cosmetics + supporter sound pack
+    const supporterVisual: VisualSettings = {
+      ...DEFAULT_VISUAL_SETTINGS,
+      theme: "custom",
+      customTheme: {
+        bg: "#101218",
+        surface: "#181b24",
+        text: "#f3f4f6",
+        accent: "#facc15",
+        error: "#f87171",
+        caret: "#2dd4bf",
+      },
+      soundPack: "typewriter",
+      badgePreference: "supporter",
+      duck: {
+        finish: "iridescent-holo",
+        accessory: "golden-top-hat",
+        trail: "gold-stardust",
+        frame: "supporter-holo",
+      },
+    };
+
+    const proSave = await handleUpdatePreferences(
+      { visualSettings: supporterVisual },
+      { db, session: proUser },
+    );
+    expect(proSave.status).toBe(200);
+
+    // If Pro user is downgraded (e.g. refund), GET /api/preferences sanitizes back to free defaults
+    await db
+      .update(users)
+      .set({ plan: "free" })
+      .where(eq(users.id, proUser.id));
+
+    const downgradedGet = await handleGetPreferences({ db, session: proUser });
+    expect(downgradedGet.status).toBe(200);
+    if (downgradedGet.status !== 200) throw new Error("Expected 200");
+    expect(downgradedGet.body.visualSettings.theme).toBe("obsidian");
+    expect(downgradedGet.body.visualSettings.soundPack).toBe("classic");
+    expect(downgradedGet.body.visualSettings.duck).toEqual({
+      finish: "mallard-teal",
+      accessory: "shades",
+      trail: "minimal-line",
+    });
   });
 });

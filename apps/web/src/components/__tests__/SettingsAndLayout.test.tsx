@@ -11,7 +11,7 @@ import {
   BUILT_IN_LAYOUT_PRESETS,
   DEFAULT_VISUAL_SETTINGS,
   THEMES,
-  type ThemeId,
+  type BuiltInThemeId,
 } from "@typing-game/shared";
 import { PreferencesProvider } from "../PreferencesProvider";
 import { VisualSettingsPanel } from "../VisualSettingsPanel";
@@ -57,7 +57,7 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
 
     // All 5 themes should be present with color swatch chips.
     const themeGroup = screen.getByRole("group", { name: /theme/i });
-    const themeIds: ThemeId[] = ["obsidian", "paper", "nord", "terminal", "warm-sand"];
+    const themeIds: BuiltInThemeId[] = ["obsidian", "paper", "nord", "terminal", "warm-sand"];
     for (const id of themeIds) {
       const btn = themeGroup.querySelector(`[data-theme-option="${id}"]`);
       expect(btn).not.toBeNull();
@@ -88,7 +88,7 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     expect(soundSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.click(soundSwitch);
     expect(soundSwitch).toHaveAttribute("aria-checked", "true");
-    expect(playClickSpy).toHaveBeenCalledWith("normal");
+    expect(playClickSpy).toHaveBeenCalledWith("normal", "classic");
 
     fireEvent.click(screen.getByRole("button", { name: /test sound/i }));
     expect(playClickSpy).toHaveBeenCalledTimes(2);
@@ -243,9 +243,10 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     expect(
       screen.queryByRole("button", { name: /save custom layout/i }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/pro required for custom layouts/i),
-    ).toBeInTheDocument();
+    const supportLink = screen.getByRole("link", {
+      name: /unlock with supporter pack/i,
+    });
+    expect(supportLink).toHaveAttribute("href", "/support");
 
     const controlGroups = [
       /race track position/i,
@@ -764,5 +765,177 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     expect(cyberBtn).toHaveTextContent(/150 wpm/i);
     fireEvent.click(cyberBtn);
     expect(previewDuck).toHaveAttribute("data-duck-finish", "classic-gold");
+  });
+
+  it("unlocks the secret Quack sound pack after clicking Test sound 15 times", () => {
+    vi.spyOn(soundLib, "playKeyClick").mockImplementation(() => {});
+    const chimeSpy = vi.spyOn(soundLib, "playFinishChime").mockImplementation(() => {});
+
+    renderSettingsShell();
+
+    expect(
+      screen.queryByRole("button", { name: /quack/i }),
+    ).not.toBeInTheDocument();
+
+    const testSoundBtn = screen.getByRole("button", { name: /test sound/i });
+    for (let i = 0; i < 14; i += 1) {
+      fireEvent.click(testSoundBtn);
+    }
+    expect(screen.queryByTestId("quack-unlock-toast")).not.toBeInTheDocument();
+
+    // 15th click unlocks Quack!
+    fireEvent.click(testSoundBtn);
+    expect(screen.getByTestId("quack-unlock-toast")).toHaveTextContent(
+      /quack keystroke sound/i,
+    );
+    expect(chimeSpy).toHaveBeenCalledWith("quack");
+    expect(screen.getByRole("button", { name: /quack/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    const storedVisual = JSON.parse(
+      localStorage.getItem(STORAGE_KEYS.visual) ?? "{}",
+    );
+    expect(storedVisual.quackUnlocked).toBe(true);
+    expect(storedVisual.soundPack).toBe("quack");
+  });
+
+  it("applies custom theme CSS variables for Pro users and cleans them up when switching back to a built-in theme", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-pro-theme",
+        email: "pro@example.com",
+        displayName: "ProTheme",
+        image: null,
+        plan: "pro",
+        role: "user",
+      },
+      isPending: false,
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          visualSettings: DEFAULT_VISUAL_SETTINGS,
+          activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+          displayName: "ProTheme",
+          plan: "pro",
+          role: "user",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    renderSettingsShell();
+
+    const customThemeBtn = await waitFor(() => {
+      const btn = screen
+        .getByRole("group", { name: /theme/i })
+        .querySelector('[data-theme-option="custom"]') as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      expect(btn).toBeEnabled();
+      return btn!;
+    });
+
+    fireEvent.click(customThemeBtn);
+    expect(screen.getByTestId("custom-theme-builder")).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("custom");
+
+    const bgInput = screen.getByLabelText(/custom background/i);
+    fireEvent.change(bgInput, { target: { value: "#112233" } });
+    expect(document.documentElement.style.getPropertyValue("--bg")).toBe(
+      "#112233",
+    );
+
+    // Switch back to obsidian -> inline CSS variables must be cleaned up
+    const themeGroup = screen.getByRole("group", { name: /theme/i });
+    fireEvent.click(within(themeGroup).getByRole("button", { name: /obsidian/i }));
+    expect(document.documentElement.dataset.theme).toBe("obsidian");
+    expect(document.documentElement.style.getPropertyValue("--bg")).toBe("");
+  });
+
+  it("renders live race trail preview and portrait frame swatches in Settings", async () => {
+    // 1. Free user still sees all 3 portrait frame preview swatches even when supporter frames are locked
+    renderSettingsShell();
+    expect(screen.getByTestId("duck-frame-preview-default")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("duck-frame-preview-supporter-gold"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("duck-frame-preview-supporter-holo"),
+    ).toBeInTheDocument();
+
+    const trailPreview = screen.getByTestId("duck-trail-preview");
+    expect(trailPreview).toHaveAttribute("data-duck-trail", "minimal-line");
+
+    const trailGroup = screen.getByRole("group", { name: /race trail/i });
+    fireEvent.click(
+      within(trailGroup).getByRole("button", { name: /subtle ripple/i }),
+    );
+    expect(trailPreview).toHaveAttribute("data-duck-trail", "subtle-ripple");
+    expect(screen.getByTestId("duck-trail-preview-effect")).toHaveAttribute(
+      "data-duck-trail",
+      "subtle-ripple",
+    );
+
+    cleanup();
+    localStorage.clear();
+
+    // 2. Pro user can select Gold Stardust trail & Gold/Holo portrait frames and see hero + trail previews update
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-pro-cosmetics",
+        email: "pro@example.com",
+        displayName: "ProDuck",
+        image: null,
+        plan: "pro",
+        role: "user",
+      },
+      isPending: false,
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          visualSettings: DEFAULT_VISUAL_SETTINGS,
+          activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+          displayName: "ProDuck",
+          plan: "pro",
+          role: "user",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    renderSettingsShell();
+
+    const goldTrailBtn = await waitFor(() => {
+      const btn = screen
+        .getByRole("group", { name: /race trail/i })
+        .querySelector('[data-duck-trail-option="gold-stardust"]') as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      expect(btn).toBeEnabled();
+      return btn!;
+    });
+
+    fireEvent.click(goldTrailBtn);
+    expect(screen.getByTestId("duck-trail-preview")).toHaveAttribute(
+      "data-duck-trail",
+      "gold-stardust",
+    );
+    expect(screen.getByTestId("duck-trail-preview-effect")).toHaveAttribute(
+      "data-duck-trail",
+      "gold-stardust",
+    );
+
+    const holoFrameBtn = screen
+      .getByRole("group", { name: /duck portrait frame/i })
+      .querySelector('[data-duck-frame-option="supporter-holo"]') as HTMLButtonElement;
+    fireEvent.click(holoFrameBtn);
+
+    const customizer = screen.getByTestId("duck-customizer-panel");
+    expect(within(customizer).getByTestId("duck-avatar")).toHaveAttribute(
+      "data-duck-frame",
+      "supporter-holo",
+    );
   });
 });

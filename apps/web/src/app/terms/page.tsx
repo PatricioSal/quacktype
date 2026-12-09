@@ -83,7 +83,21 @@ export default function TermsPage() {
 
         <section className="space-y-2.5">
           <h2 className="text-base font-semibold text-[var(--text)]">
-            5. Service Availability, Disclaimer &amp; Account Deletion
+            5. Optional Supporter Pack &amp; Creator Tips
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            QuackType is free to play and offers no pay-to-win competitive
+            advantages. Optional one-time Supporter Pack purchases and
+            voluntary non-charitable creator tips are processed through Stripe and
+            grant cosmetic customization perks and recognition badges tied to
+            your account. Full refunds automatically revoke the associated
+            supporter perks.
+          </p>
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            6. Service Availability, Disclaimer &amp; Account Deletion
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
             QuackType is provided on an &ldquo;as is&rdquo; and &ldquo;as

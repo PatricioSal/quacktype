@@ -12,14 +12,18 @@ import {
 } from "react";
 import {
   BUILT_IN_LAYOUT_PRESETS,
+  CUSTOM_THEME_CSS_VARS,
+  DEFAULT_CUSTOM_THEME,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
   DisplayNameSchema,
   LayoutConfigSchema,
   PreferencesResponseSchema,
   VisualSettingsSchema,
+  deriveCustomThemeTokens,
   hasProAccess,
   matchesBuiltInPreset,
+  sanitizeVisualSettingsForEntitlement,
   type GuestIdentity,
   type LayoutConfig,
   type Plan,
@@ -52,6 +56,11 @@ export interface PreferencesContextValue {
   role: UserRole;
   canCustomizeLayout: boolean;
   cyberDuckUnlocked: boolean;
+  isDonor: boolean;
+  totalDonatedCents: number;
+  quackUnlocked: boolean;
+  unlockQuack: () => void;
+  refreshEntitlements: () => Promise<void>;
 }
 
 const SSR_SAFE_GUEST: GuestIdentity = {
@@ -77,6 +86,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [serverPlan, setServerPlan] = useState<Plan | null>(null);
   const [serverRole, setServerRole] = useState<UserRole | null>(null);
   const [cyberDuckUnlocked, setCyberDuckUnlocked] = useState<boolean>(false);
+  const [isDonor, setIsDonor] = useState<boolean>(false);
+  const [totalDonatedCents, setTotalDonatedCents] = useState<number>(0);
 
   const guestRef = useRef<GuestIdentity>(guest);
   const visualRef = useRef<VisualSettings>(visual);
@@ -124,6 +135,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setServerPlan(null);
     setServerRole(null);
     setCyberDuckUnlocked(false);
+    setIsDonor(false);
+    setTotalDonatedCents(0);
     setAccountDisplayName(null);
 
     if (!userId) {
@@ -159,22 +172,28 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Plan, role, and Cyber Duck unlock are strictly server-authoritative.
+        // Plan, role, donor status, and Cyber Duck unlock are strictly server-authoritative.
         setServerPlan(parsed.data.plan);
         setServerRole(parsed.data.role);
         setCyberDuckUnlocked(Boolean(parsed.data.cyberDuckUnlocked));
+        setIsDonor(Boolean(parsed.data.isDonor));
+        setTotalDonatedCents(parsed.data.totalDonatedCents ?? 0);
 
         if (mutationVersionRef.current !== fetchStartVersion) {
           return;
         }
 
-        visualRef.current = parsed.data.visualSettings;
+        const mergedVisual: VisualSettings = {
+          ...parsed.data.visualSettings,
+          ...(visualRef.current.quackUnlocked ? { quackUnlocked: true } : {}),
+        };
+        visualRef.current = mergedVisual;
         layoutRef.current = parsed.data.activeLayout;
 
-        setVisual(parsed.data.visualSettings);
+        setVisual(mergedVisual);
         setLayout(parsed.data.activeLayout);
 
-        saveVisualSettings(parsed.data.visualSettings);
+        saveVisualSettings(mergedVisual);
         saveLayoutConfig(parsed.data.activeLayout);
 
         const validDisplayName = DisplayNameSchema.safeParse(
@@ -197,15 +216,50 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id]);
 
+  // Guard against tampered or stale localStorage custom layouts, themes, or cosmetics.
+  const effectiveVisual = useMemo(
+    () =>
+      sanitizeVisualSettingsForEntitlement(visual, {
+        isPro: canCustomizeLayout,
+        cyberDuckUnlocked,
+      }),
+    [visual, canCustomizeLayout, cyberDuckUnlocked],
+  );
+
   useEffect(() => {
     if (typeof document === "undefined") {
       return;
     }
     const root = document.documentElement;
-    root.dataset.theme = visual.theme;
-    root.dataset.font = visual.fontFamily;
-    root.dataset.size = visual.fontSize;
-  }, [visual.theme, visual.fontFamily, visual.fontSize]);
+    root.dataset.theme = effectiveVisual.theme;
+    root.dataset.font = effectiveVisual.fontFamily;
+    root.dataset.size = effectiveVisual.fontSize;
+
+    if (effectiveVisual.theme === "custom") {
+      const tokens = deriveCustomThemeTokens(
+        effectiveVisual.customTheme ?? DEFAULT_CUSTOM_THEME,
+      );
+      root.style.setProperty("--bg", tokens.bg);
+      root.style.setProperty("--surface", tokens.surface);
+      root.style.setProperty("--surface-alt", tokens.surfaceAlt);
+      root.style.setProperty("--border", tokens.border);
+      root.style.setProperty("--text", tokens.text);
+      root.style.setProperty("--muted", tokens.muted);
+      root.style.setProperty("--accent", tokens.accent);
+      root.style.setProperty("--accent-secondary", tokens.accentSecondary);
+      root.style.setProperty("--error", tokens.error);
+      root.style.setProperty("--caret", tokens.caret);
+    } else {
+      for (const cssVar of CUSTOM_THEME_CSS_VARS) {
+        root.style.removeProperty(cssVar);
+      }
+    }
+  }, [
+    effectiveVisual.theme,
+    effectiveVisual.customTheme,
+    effectiveVisual.fontFamily,
+    effectiveVisual.fontSize,
+  ]);
 
   const sendPutRequest = useCallback(
     async (
@@ -457,16 +511,49 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [user, guest, accountDisplayName],
   );
 
-  // Guard against tampered or stale localStorage custom layouts or locked Cyber Duck.
-  const effectiveVisual =
-    !cyberDuckUnlocked && visual.duck?.finish === "cyber-duck"
-      ? { ...visual, duck: { ...visual.duck, finish: "mallard-teal" as const } }
-      : visual;
+  const unlockQuack = useCallback(() => {
+    const next = VisualSettingsSchema.parse({
+      ...visualRef.current,
+      quackUnlocked: true,
+      soundPack: "quack",
+    });
+    mutationVersionRef.current += 1;
+    visualRef.current = next;
+    setVisual(next);
+    saveVisualSettings(next);
+    syncPreferencesToServer({ visualSettings: next });
+  }, [syncPreferencesToServer]);
+
+  const refreshEntitlements = useCallback(async () => {
+    if (!userIdRef.current || typeof fetch !== "function") {
+      return;
+    }
+    try {
+      const response = await fetch("/api/preferences", { method: "GET" });
+      if (!response.ok) {
+        return;
+      }
+      const raw: unknown = await response.json();
+      const parsed = PreferencesResponseSchema.safeParse(raw);
+      if (!parsed.success) {
+        return;
+      }
+      setServerPlan(parsed.data.plan);
+      setServerRole(parsed.data.role);
+      setCyberDuckUnlocked(Boolean(parsed.data.cyberDuckUnlocked));
+      setIsDonor(Boolean(parsed.data.isDonor));
+      setTotalDonatedCents(parsed.data.totalDonatedCents ?? 0);
+    } catch {
+      // Ignore refresh failure; page reload or next nav will retry.
+    }
+  }, []);
 
   const activeLayout =
     canCustomizeLayout || matchesBuiltInPreset(layout)
       ? layout
       : DEFAULT_LAYOUT_CONFIG;
+
+  const quackUnlocked = Boolean(effectiveVisual.quackUnlocked);
 
   const value = useMemo<PreferencesContextValue>(
     () => ({
@@ -481,6 +568,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       role,
       canCustomizeLayout,
       cyberDuckUnlocked,
+      isDonor,
+      totalDonatedCents,
+      quackUnlocked,
+      unlockQuack,
+      refreshEntitlements,
     }),
     [
       effectiveGuest,
@@ -494,6 +586,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       role,
       canCustomizeLayout,
       cyberDuckUnlocked,
+      isDonor,
+      totalDonatedCents,
+      quackUnlocked,
+      unlockQuack,
+      refreshEntitlements,
     ],
   );
 

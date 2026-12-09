@@ -276,10 +276,10 @@ describe("TypingArena", () => {
     const wrongSecond = expectedPrompt.words[0]![1] === "z" ? "q" : "z";
 
     fireEvent.keyDown(input, { key: firstChar });
-    expect(playSpy).toHaveBeenCalledWith("normal");
+    expect(playSpy).toHaveBeenCalledWith("normal", "classic");
 
     fireEvent.keyDown(input, { key: wrongSecond });
-    expect(playSpy).toHaveBeenCalledWith("error");
+    expect(playSpy).toHaveBeenCalledWith("error", "classic");
 
     // Select built-in Arena preset -> wide box width.
     fireEvent.click(screen.getByRole("button", { name: /use arena preset/i }));
@@ -371,7 +371,7 @@ describe("TypingArena", () => {
     fireEvent.change(input, { target: { value: `\u200B${firstWord[0]!}` } });
     expect(arena).toHaveAttribute("data-status", "running");
     expect(input.value).toBe("\u200B");
-    expect(playSpy).toHaveBeenCalledWith("normal");
+    expect(playSpy).toHaveBeenCalledWith("normal", "classic");
 
     const firstWordEl = arena.querySelector('[data-word-index="0"]');
     expect(firstWordEl?.querySelector('[data-char-index="0"]')).toHaveAttribute(

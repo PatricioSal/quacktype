@@ -13,12 +13,15 @@ import {
   buildSignedSettlementRequest,
   calculateMetrics,
   generatePrompt,
+  hasProAccess,
+  sanitizeDuckForEntitlement,
   verifyRealtimeJwt,
   type ClientWsMessage,
   type Difficulty,
   type InternalSettlementPlayer,
   type InternalSettlementRequest,
   type PacerBotSpeed,
+  type PlayerBadge,
   type PlayerRoleInRoom,
   type RoomPlayerState,
   type RoomSnapshot,
@@ -206,6 +209,7 @@ function toPublicPlayerState(record: RoomPlayerRecord): RoomPlayerState {
     durationMs: record.durationMs,
     finishedAt: record.finishedAt,
     ...(record.duck ? { duck: record.duck } : {}),
+    ...(record.badge ? { badge: record.badge } : {}),
   };
 }
 
@@ -1442,6 +1446,8 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     let displayName: string;
     let isGuest: boolean;
     let cyberDuckUnlocked = false;
+    let isPro = false;
+    let badge: PlayerBadge | null = null;
 
     if (parsedHello.data.token) {
       const secret = this.env.REALTIME_JWT_SECRET?.trim();
@@ -1463,6 +1469,8 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       displayName = claims.name;
       isGuest = false;
       cyberDuckUnlocked = claims.cyberDuckUnlocked === true;
+      isPro = hasProAccess({ plan: claims.plan, role: claims.role });
+      badge = claims.badge ?? null;
     } else {
       const trimmedGuestId = parsedHello.data.guestId?.trim() ?? "";
       const guestName = parsedHello.data.displayName;
@@ -1482,9 +1490,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
 
     const sanitizedDuck = parsedHello.data.duck
-      ? parsedHello.data.duck.finish === "cyber-duck" && !cyberDuckUnlocked
-        ? { ...parsedHello.data.duck, finish: "mallard-teal" as const }
-        : parsedHello.data.duck
+      ? sanitizeDuckForEntitlement(parsedHello.data.duck, {
+          isPro,
+          cyberDuckUnlocked,
+        })
       : undefined;
 
     // Re-read after async JWT verification so capacity/existence checks stay atomic.
@@ -1506,6 +1515,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       if (sanitizedDuck) {
         existing.duck = sanitizedDuck;
       }
+      existing.badge = badge;
       if (existing.status === "reconnecting") {
         existing.status = "connected";
         delete state.reconnectDeadlines[playerId];
@@ -1592,6 +1602,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       durationMs: null,
       finishedAt: null,
       ...(sanitizedDuck ? { duck: sanitizedDuck } : {}),
+      ...(badge ? { badge } : {}),
       joinedAt: now,
     });
 

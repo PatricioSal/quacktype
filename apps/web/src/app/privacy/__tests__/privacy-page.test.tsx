@@ -20,5 +20,8 @@ describe("PrivacyPage", () => {
     expect(article).toHaveTextContent(/User-Agent/i);
     expect(article).toHaveTextContent(/security and rate limiting/i);
     expect(article).toHaveTextContent(/deleted/i);
+
+    expect(article).toHaveTextContent(/Stripe/i);
+    expect(article).toHaveTextContent(/Supporter Pack/i);
   });
 });

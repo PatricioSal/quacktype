@@ -83,6 +83,16 @@ export default function PrivacyPage() {
               multiplayer wins), Personal Bests per difficulty and mode, and a
               rolling history of your last 25 completed matches.
             </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Optional supporter &amp; tip billing metadata:
+              </strong>{" "}
+              if you choose to purchase the Supporter Pack or send a voluntary
+              tip, we store your Stripe customer ID and a payment ledger
+              (amount, currency, kind, and status) to grant or revoke supporter
+              perks. Card details are entered directly on Stripe and never touch
+              QuackType servers.
+            </li>
           </ul>
         </section>
 
@@ -144,6 +154,13 @@ export default function PrivacyPage() {
               </strong>{" "}
               only if you choose to sign in with those providers.
             </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Stripe (optional)
+              </strong>{" "}
+              for processing optional one-time Supporter Pack purchases and
+              voluntary creator tips.
+            </li>
           </ul>
         </section>
 
@@ -195,7 +212,9 @@ export default function PrivacyPage() {
             page. Self-service account deletion immediately and permanently
             removes your user account, active sessions, linked OAuth or password
             credentials, synced preferences, lifetime stats, public leaderboard
-            entries, and match history via cascading database deletion.
+            entries, match history, and local payment ledger rows via cascading
+            database deletion (Stripe retains external payment records as
+            required by financial and tax laws).
           </p>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
             For any privacy questions or data requests, contact{" "}

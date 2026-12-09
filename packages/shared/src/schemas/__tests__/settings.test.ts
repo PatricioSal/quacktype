@@ -3,6 +3,8 @@ import * as SettingsExports from "../settings";
 import {
   BUILT_IN_LAYOUT_PRESETS,
   CaretStyleSchema,
+  CustomThemePaletteSchema,
+  DEFAULT_CUSTOM_THEME,
   DEFAULT_DUCK_COSMETICS,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
@@ -10,6 +12,7 @@ import {
   DuckAccessorySchema,
   DuckCosmeticsSchema,
   DuckFinishSchema,
+  DuckFrameSchema,
   DuckTrailSchema,
   FontFamilySchema,
   FontSizeSchema,
@@ -17,14 +20,26 @@ import {
   LayoutConfigSchema,
   LayoutPresetIdSchema,
   PlanSchema,
+  SoundPackSchema,
   THEMES,
   ThemeIdSchema,
   UserRoleSchema,
   VisualSettingsSchema,
+  computeContrastRatio,
+  deriveCustomThemeTokens,
   getDeterministicDuck,
   hasProAccess,
+  hasUnauthorizedSupporterVisuals,
+  isSupporterAccessory,
+  isSupporterFinish,
+  isSupporterFrame,
+  isSupporterSoundPack,
+  isSupporterTrail,
   matchesBuiltInPreset,
+  resolveDisplayedBadge,
   resolveDuckCosmetics,
+  sanitizeDuckForEntitlement,
+  sanitizeVisualSettingsForEntitlement,
 } from "../settings";
 
 describe("Theme registry and schemas", () => {
@@ -246,5 +261,154 @@ describe("DuckCosmeticsSchema and helpers", () => {
     const duckB = getDeterministicDuck("user-123");
     expect(duckA).toEqual(duckB);
     expect(DuckCosmeticsSchema.safeParse(duckA).success).toBe(true);
+  });
+});
+
+describe("Supporter themes, cosmetics, sound packs, and badge helpers", () => {
+  it("validates CustomThemePaletteSchema, derives secondary tokens, and computes contrast", () => {
+    expect(ThemeIdSchema.parse("custom")).toBe("custom");
+    const valid = CustomThemePaletteSchema.parse(DEFAULT_CUSTOM_THEME);
+    const derived = deriveCustomThemeTokens(valid);
+    expect(derived.surfaceAlt).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(derived.border).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(derived.muted).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(derived.accentSecondary).toMatch(/^#[0-9a-f]{6}$/i);
+
+    expect(computeContrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 1);
+    expect(computeContrastRatio("#111111", "#121212")).toBeLessThan(1.5);
+  });
+
+  it("identifies supporter cosmetics/sounds and allows free Quack Easter egg", () => {
+    expect(isSupporterFinish("royal-obsidian")).toBe(true);
+    expect(isSupporterFinish("iridescent-holo")).toBe(true);
+    expect(isSupporterFinish("mallard-teal")).toBe(false);
+    expect(isSupporterAccessory("golden-top-hat")).toBe(true);
+    expect(isSupporterAccessory("crown")).toBe(false);
+    expect(isSupporterTrail("gold-stardust")).toBe(true);
+    expect(isSupporterTrail("sparks")).toBe(false);
+    expect(DuckFrameSchema.parse("supporter-gold")).toBe("supporter-gold");
+    expect(isSupporterFrame("supporter-holo")).toBe(true);
+    expect(isSupporterFrame("default")).toBe(false);
+    expect(SoundPackSchema.parse("quack")).toBe("quack");
+    expect(isSupporterSoundPack("thocky")).toBe(true);
+    expect(isSupporterSoundPack("quack")).toBe(false);
+
+    expect(
+      hasUnauthorizedSupporterVisuals(
+        { ...DEFAULT_VISUAL_SETTINGS, theme: "custom" },
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      hasUnauthorizedSupporterVisuals(
+        {
+          ...DEFAULT_VISUAL_SETTINGS,
+          quackUnlocked: true,
+          soundPack: "quack",
+        },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      hasUnauthorizedSupporterVisuals(
+        {
+          ...DEFAULT_VISUAL_SETTINGS,
+          theme: "custom",
+          soundPack: "typewriter",
+          duck: {
+            finish: "royal-obsidian",
+            accessory: "golden-top-hat",
+            trail: "gold-stardust",
+            frame: "supporter-gold",
+          },
+        },
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("sanitizes ducks and visual settings cleanly on downgrade", () => {
+    const sanitizedDuck = sanitizeDuckForEntitlement(
+      {
+        finish: "iridescent-holo",
+        accessory: "golden-top-hat",
+        trail: "gold-stardust",
+        frame: "supporter-holo",
+      },
+      { isPro: false, cyberDuckUnlocked: false },
+    );
+    expect(sanitizedDuck).toEqual({
+      finish: "mallard-teal",
+      accessory: "shades",
+      trail: "minimal-line",
+    });
+
+    const sanitizedVisual = sanitizeVisualSettingsForEntitlement(
+      {
+        ...DEFAULT_VISUAL_SETTINGS,
+        theme: "custom",
+        soundPack: "thocky",
+        quackUnlocked: true,
+        duck: {
+          finish: "royal-obsidian",
+          accessory: "golden-top-hat",
+          trail: "gold-stardust",
+          frame: "supporter-gold",
+        },
+      },
+      { isPro: false, cyberDuckUnlocked: false },
+    );
+    expect(sanitizedVisual.theme).toBe("obsidian");
+    expect(sanitizedVisual.soundPack).toBe("classic");
+    expect(sanitizedVisual.quackUnlocked).toBe(true);
+    expect(sanitizedVisual.duck).toEqual({
+      finish: "mallard-teal",
+      accessory: "shades",
+      trail: "minimal-line",
+    });
+  });
+
+  it("resolves displayed badges without allowing spoofing", () => {
+    expect(
+      resolveDisplayedBadge({ plan: "free", role: "user", isDonor: false }),
+    ).toBeNull();
+    expect(
+      resolveDisplayedBadge({ plan: "free", role: "user", isDonor: true }),
+    ).toBe("donor");
+    expect(
+      resolveDisplayedBadge({ plan: "pro", role: "user", isDonor: true }),
+    ).toBe("supporter");
+    expect(
+      resolveDisplayedBadge({
+        plan: "pro",
+        role: "user",
+        isDonor: true,
+        preference: "donor",
+      }),
+    ).toBe("donor");
+    expect(
+      resolveDisplayedBadge({
+        plan: "pro",
+        role: "user",
+        isDonor: true,
+        preference: "hidden",
+      }),
+    ).toBeNull();
+    expect(
+      resolveDisplayedBadge({
+        plan: "free",
+        role: "user",
+        isDonor: false,
+        preference: "supporter",
+      }),
+    ).toBeNull();
+    expect(
+      resolveDisplayedBadge({
+        plan: "free",
+        role: "admin",
+        isDonor: false,
+        preference: "supporter",
+      }),
+    ).toBe("supporter");
   });
 });

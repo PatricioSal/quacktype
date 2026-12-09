@@ -5,10 +5,12 @@ import {
   getDeterministicDuck,
   resolveDuckCosmetics,
   type DuckCosmetics,
+  type DuckTrail,
   type RoomPlayerState,
 } from "@typing-game/shared";
 import { formatAccuracy, formatWpm } from "@/lib/format";
 import { DuckAvatar } from "./DuckAvatar";
+import { PlayerBadge } from "./PlayerBadge";
 
 export interface RaceTrackProps {
   players: readonly RoomPlayerState[];
@@ -104,6 +106,87 @@ function formatOrdinal(rank: number): string {
   }
 }
 
+export function getTrailBarBackground(
+  trail: DuckTrail,
+  fallbackColor: string,
+): string {
+  switch (trail) {
+    case "gold-stardust":
+      return "linear-gradient(90deg, #f59e0b, #fde047)";
+    case "subtle-ripple":
+      return "linear-gradient(90deg, #0891b2, #67e8f9)";
+    case "sparks":
+      return "linear-gradient(90deg, #d97706, #fbbf24)";
+    default:
+      return fallbackColor;
+  }
+}
+
+export function DuckTrailEffect({
+  trail,
+  progressPercent,
+  testId = "duck-trail-effect",
+}: {
+  trail: DuckTrail;
+  progressPercent: number;
+  testId?: string;
+}) {
+  if (trail === "minimal-line" || progressPercent <= 1) {
+    return null;
+  }
+
+  if (trail === "subtle-ripple") {
+    return (
+      <span
+        data-testid={testId}
+        data-duck-trail="subtle-ripple"
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 text-[9px] font-bold text-cyan-300/80"
+        style={{
+          left: `${Math.max(1, progressPercent - 7)}%`,
+        }}
+      >
+        <span>≈</span>
+        <span className="opacity-65">≈</span>
+      </span>
+    );
+  }
+
+  if (trail === "sparks") {
+    return (
+      <span
+        data-testid={testId}
+        data-duck-trail="sparks"
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 text-[9px] font-bold text-amber-300"
+        style={{
+          left: `${Math.max(1, progressPercent - 7)}%`,
+        }}
+      >
+        <span>✦</span>
+        <span className="opacity-70">⚡</span>
+      </span>
+    );
+  }
+
+  // "gold-stardust" (Supporter)
+  return (
+    <span
+      data-testid={testId}
+      data-duck-trail="gold-stardust"
+      aria-hidden="true"
+      className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1 text-[10px] font-bold text-amber-300 drop-shadow-[0_0_4px_rgba(250,204,21,0.7)]"
+      style={{
+        left: `${Math.max(1, progressPercent - 8)}%`,
+      }}
+    >
+      <span>★</span>
+      <span className="text-[8px] text-yellow-200">✦</span>
+      <span className="text-[7px] opacity-75">•</span>
+    </span>
+  );
+}
+
 /**
  * Shared bottom 4-duck sprint rail rendered under the typing passage in Widescreen Split mode.
  */
@@ -156,28 +239,32 @@ export function SharedDuckSprintRail({
             totalWords,
             promptLength,
           );
+          const duck = getPlayerDuck(player);
           const color =
             player.status === "dnf"
               ? "var(--error)"
               : getRivalColor(players, player.playerId, selfPlayerId);
+          const leftPct = Math.min(94, Math.max(4, progress * 0.94));
 
           return (
-            <div
-              key={player.playerId}
-              className="pointer-events-none absolute -top-7 flex -translate-x-1/2 flex-col items-center transition-[left] duration-200 ease-out"
-              style={{ left: `${Math.min(94, Math.max(4, progress * 0.94))}%` }}
-            >
-              <span
-                className="mb-0.5 rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-semibold tabular-nums leading-none"
-                style={{
-                  borderColor: color,
-                  backgroundColor: "var(--surface)",
-                  color: isSelf ? "var(--accent)" : "var(--text)",
-                }}
+            <div key={player.playerId}>
+              <DuckTrailEffect trail={duck.trail} progressPercent={leftPct} />
+              <div
+                className="pointer-events-none absolute -top-7 flex -translate-x-1/2 flex-col items-center transition-[left] duration-200 ease-out"
+                style={{ left: `${leftPct}%` }}
               >
-                {progress}%
-              </span>
-              <DuckAvatar duck={getPlayerDuck(player)} size={26} />
+                <span
+                  className="mb-0.5 rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-semibold tabular-nums leading-none"
+                  style={{
+                    borderColor: color,
+                    backgroundColor: "var(--surface)",
+                    color: isSelf ? "var(--accent)" : "var(--text)",
+                  }}
+                >
+                  {progress}%
+                </span>
+                <DuckAvatar duck={duck} size={26} />
+              </div>
             </div>
           );
         })}
@@ -273,13 +360,16 @@ export function RaceTrack({
                             </span>
                           ) : null}
                         </div>
-                        <p
-                          className={`truncate text-xs font-semibold ${
-                            isSelf ? "text-[var(--text)]" : "text-[var(--text)]"
-                          }`}
-                        >
-                          {isSelf ? "You" : player.displayName}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p
+                            className={`truncate text-xs font-semibold ${
+                              isSelf ? "text-[var(--text)]" : "text-[var(--text)]"
+                            }`}
+                          >
+                            {isSelf ? "You" : player.displayName}
+                          </p>
+                          <PlayerBadge badge={player.badge} variant="compact" />
+                        </div>
                       </div>
                     </div>
 
@@ -352,12 +442,17 @@ export function RaceTrack({
               promptLength,
             );
             const rankLabel = formatOrdinal(player.placement ?? index + 1);
+            const playerDuck = getPlayerDuck(player);
             const barColor =
               player.status === "dnf"
                 ? "var(--error)"
-                : isSelf
-                  ? "var(--accent-secondary)"
-                  : getRivalColor(players, player.playerId, selfPlayerId);
+                : getTrailBarBackground(
+                    playerDuck.trail,
+                    isSelf
+                      ? "var(--accent-secondary)"
+                      : getRivalColor(players, player.playerId, selfPlayerId),
+                  );
+            const duckLeftPct = Math.min(98, Math.max(2, progressPercent));
 
             return (
               <li
@@ -383,6 +478,7 @@ export function RaceTrack({
                       >
                         {player.displayName}
                       </span>
+                      <PlayerBadge badge={player.badge} variant="compact" />
                       <span>·</span>
                       <span className="tabular-nums">
                         {formatWpm(player.wpmTenths)} WPM
@@ -438,16 +534,20 @@ export function RaceTrack({
                       className="h-full rounded-full transition-all duration-200 ease-out"
                       style={{
                         width: `${progressPercent}%`,
-                        backgroundColor: barColor,
+                        background: barColor,
                       }}
                     />
                   </div>
+                  <DuckTrailEffect
+                    trail={playerDuck.trail}
+                    progressPercent={duckLeftPct}
+                  />
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -top-2.5 -translate-x-1/2 transition-[left] duration-200 ease-out"
-                    style={{ left: `${Math.min(98, Math.max(2, progressPercent))}%` }}
+                    style={{ left: `${duckLeftPct}%` }}
                   >
-                    <DuckAvatar duck={getPlayerDuck(player)} size={24} />
+                    <DuckAvatar duck={playerDuck} size={24} />
                   </div>
                 </div>
               </li>

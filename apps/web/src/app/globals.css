@@ -131,4 +131,18 @@ body {
       opacity: 0;
     }
   }
+
+  @keyframes confetti-pop {
+    0% {
+      transform: translate(0, 0) scale(0.4) rotate(0deg);
+      opacity: 1;
+    }
+    70% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate(var(--tx, 0px), var(--ty, -40px)) scale(1) rotate(var(--rot, 180deg));
+      opacity: 0;
+    }
+  }
 }
