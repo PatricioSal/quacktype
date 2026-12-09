@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest an improvement or new idea for Typing Arena
+description: Suggest an improvement or new idea for QuackType
 title: "[Idea]: "
 labels: ["enhancement"]
 body:
@@ -15,6 +15,6 @@ body:
     id: context
     attributes:
       label: Why would it help? (optional)
-      description: Share how this would make Typing Arena better for you or the community.
+      description: Share how this would make QuackType better for you or the community.
     validations:
       required: false

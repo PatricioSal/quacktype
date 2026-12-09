@@ -8,9 +8,10 @@
   --border: #262f3f;
   --text: #e8edf5;
   --muted: #7d899d;
-  --accent: #38bdf8;
+  --accent: #facc15;
+  --accent-secondary: #2dd4bf;
   --error: #f87171;
-  --caret: #38bdf8;
+  --caret: #facc15;
 }
 
 [data-theme="paper"] {
@@ -21,6 +22,7 @@
   --text: #18181b;
   --muted: #71717a;
   --accent: #0f766e;
+  --accent-secondary: #ca8a04;
   --error: #dc2626;
   --caret: #0f766e;
 }
@@ -32,9 +34,10 @@
   --border: #4c566a;
   --text: #eceff4;
   --muted: #9aa5b8;
-  --accent: #88c0d0;
+  --accent: #ebcb8b;
+  --accent-secondary: #88c0d0;
   --error: #bf616a;
-  --caret: #88c0d0;
+  --caret: #ebcb8b;
 }
 
 [data-theme="terminal"] {
@@ -45,6 +48,7 @@
   --text: #d8f3dc;
   --muted: #6c9a76;
   --accent: #4ade80;
+  --accent-secondary: #2dd4bf;
   --error: #fb7185;
   --caret: #4ade80;
 }
@@ -57,6 +61,7 @@
   --text: #2c241b;
   --muted: #7b6d5a;
   --accent: #b45309;
+  --accent-secondary: #0f766e;
   --error: #b91c1c;
   --caret: #b45309;
 }

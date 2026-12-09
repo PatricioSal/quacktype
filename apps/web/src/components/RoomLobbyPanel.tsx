@@ -4,12 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   MAX_PLAYERS,
   PACER_BOT_SPEEDS,
+  getDeterministicDuck,
+  resolveDuckCosmetics,
   type Difficulty,
   type PacerBotSpeed,
   type RoomPlayerState,
   type RoomSnapshot,
 } from "@typing-game/shared";
 import { DIFFICULTY_OPTIONS } from "@/lib/format";
+import { DuckAvatar } from "./DuckAvatar";
 
 export interface RoomLobbyPanelProps {
   room: RoomSnapshot;
@@ -82,31 +85,48 @@ export function RoomLobbyPanel({
     <section
       aria-label="Room lobby"
       data-testid="room-lobby-panel"
-      className="flex flex-col gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+      className="flex flex-col gap-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+      {/* Top Status Strip matching Mockup 06 */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="font-mono text-lg font-semibold tracking-widest text-[var(--text)]">
-            {room.roomCode}
+          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+            {isPrivate ? "Private Room" : "Public Room"} ·
           </span>
-          <span className="rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)]">
-            {isPrivate ? "Private Room" : "Public Room"}
+          <span className="font-mono text-sm font-bold tracking-widest text-[var(--text)]">
+            <span aria-hidden="true" className="text-[var(--muted)]">#</span>
+            <span>{room.roomCode}</span>
           </span>
-          <span className="rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--accent)]">
+          <button
+            type="button"
+            onClick={() => void handleCopyInviteLink()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+            <span>{copied ? "Copied!" : "Copy Invite Link"}</span>
+          </button>
+          <span className="rounded-full border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
             Strict Word Lock
-          </span>
-          <span className="rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs text-[var(--muted)]">
-            {room.isRanked ? "Ranked" : "Unranked"}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCopyInviteLink()}
-          className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-        >
-          {copied ? "Copied!" : "Copy Invite Link"}
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs text-[var(--muted)]">
+            {room.isRanked ? "Ranked" : "Unranked"}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1 font-mono text-xs font-semibold tabular-nums text-[var(--text)]">
+            <span className="h-2 w-2 rounded-full bg-[#22c55e]" aria-hidden="true" />
+            <span>
+              {room.players.length} / {room.maxPlayers}
+            </span>
+            <span className="text-[10px] font-medium tracking-wider text-[var(--muted)]">
+              RACERS
+            </span>
+          </span>
+        </div>
       </div>
 
       {isSpectator ? (
@@ -120,60 +140,77 @@ export function RoomLobbyPanel({
       ) : null}
 
       <div className="grid gap-5 md:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/35 p-4">
+        <div className="flex flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-              Racers
+            <h2 className="text-sm font-semibold text-[var(--text)]">
+              Racers Roster
             </h2>
-            <span className="text-xs font-semibold tabular-nums text-[var(--text)]">
-              {room.players.length} / {room.maxPlayers}
+            <span className="text-xs tabular-nums text-[var(--muted)]">
+              {room.players.filter((p) => p.role !== "bot").length} ready
             </span>
           </div>
 
-          <ul className="divide-y divide-[var(--border)]">
+          <ul className="flex flex-col gap-2.5">
             {room.players.map((player) => {
               const isSelf = player.playerId === room.selfPlayerId;
+              const playerDuck =
+                player.role === "bot"
+                  ? { finish: "cyber-duck" as const, accessory: "none" as const, trail: "minimal-line" as const }
+                  : player.duck
+                    ? resolveDuckCosmetics(player.duck)
+                    : getDeterministicDuck(player.playerId);
               return (
                 <li
                   key={player.playerId}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+                    isSelf
+                      ? "border-[var(--accent)]/40 bg-[var(--surface-alt)]/75"
+                      : "border-[var(--border)] bg-[var(--surface-alt)]/35"
+                  }`}
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={`truncate font-medium ${
-                        isSelf ? "text-[var(--accent)]" : "text-[var(--text)]"
-                      }`}
-                    >
-                      {player.displayName}
-                    </span>
-                    {isSelf ? (
-                      <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                        You
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <DuckAvatar duck={playerDuck} size={28} framed />
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span
+                        className={`truncate text-sm font-medium ${
+                          isSelf ? "text-[var(--accent)]" : "text-[var(--text)]"
+                        }`}
+                      >
+                        {player.displayName}
                       </span>
-                    ) : null}
+                      {isSelf ? (
+                        <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                          You
+                        </span>
+                      ) : null}
+                      {player.isHost ? (
+                        <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                          HOST
+                        </span>
+                      ) : null}
+                      {player.isGuest ? (
+                        <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
+                          Guest
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {player.isHost ? (
-                      <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text)]">
-                        Host
-                      </span>
-                    ) : null}
                     {player.role === "bot" ? (
-                      <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
-                        Bot
+                      <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)]">
+                        Bot Enabled
                       </span>
-                    ) : null}
-                    {player.role === "spectator" ? (
-                      <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                    ) : player.role === "spectator" ? (
+                      <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)]">
                         Spectator
                       </span>
-                    ) : null}
-                    {player.isGuest ? (
-                      <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
-                        Guest
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#22c55e]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
+                        Ready
                       </span>
-                    ) : null}
+                    )}
                   </div>
                 </li>
               );
@@ -181,7 +218,10 @@ export function RoomLobbyPanel({
           </ul>
         </div>
 
-        <div className="flex flex-col justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/35 p-4">
+        <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h2 className="text-sm font-semibold text-[var(--text)]">
+            Host Match Settings
+          </h2>
           {isPrivate && isHost ? (
             <>
               <div className="flex flex-col gap-4">

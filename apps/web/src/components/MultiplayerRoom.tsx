@@ -13,6 +13,7 @@ import {
   createTypingState,
   generatePrompt,
   recordPasteBlocked,
+  resolveDuckCosmetics,
   type CompletedSprint,
   type Difficulty,
   type GeneratedPrompt,
@@ -28,7 +29,7 @@ import { useActiveRoom, type ActiveRoomStatus } from "./ActiveRoomProvider";
 import { LiveHud } from "./LiveHud";
 import { MultiplayerPodium } from "./MultiplayerPodium";
 import { usePreferences } from "./PreferencesProvider";
-import { RaceTrack, getRivalColor } from "./RaceTrack";
+import { RaceTrack, SharedDuckSprintRail, getRivalColor } from "./RaceTrack";
 import { RoomLobbyPanel } from "./RoomLobbyPanel";
 import { BOX_WIDTH_CLASS, TypingPrompt } from "./TypingPrompt";
 
@@ -51,6 +52,10 @@ export function MultiplayerRoom({
 }: MultiplayerRoomProps) {
   const router = useRouter();
   const { guest, visual, activeLayout } = usePreferences();
+  const selfDuck = useMemo(
+    () => resolveDuckCosmetics(visual.duck),
+    [visual.duck],
+  );
   const { user, isPending: isAuthPending } = useAuthSession();
   const { reportRoomState, leaveRoom, requestLeave } = useActiveRoom();
   const userId = user?.id ?? null;
@@ -200,6 +205,7 @@ export function MultiplayerRoom({
     sendWsMessage,
   } = useRoomConnection(roomCode, {
     guest,
+    duck: visual.duck,
     userId,
     isAuthPending,
     realtimeBaseUrl,
@@ -444,27 +450,27 @@ export function MultiplayerRoom({
     if (!room) {
       return [];
     }
-    if (
-      room.status !== "racing" ||
-      !selfPlayer ||
-      selfPlayer.role !== "racer" ||
-      selfPlayer.status !== "connected"
-    ) {
-      return room.players;
-    }
-
-    return room.players.map((p) =>
-      p.playerId === selfPlayer.playerId
-        ? {
-            ...p,
-            completedWords: typingState.currentWordIndex,
-            charIndex: liveStats.charIndex,
-            wpmTenths: liveStats.wpmTenths,
-            accuracyBps: liveStats.accuracyBps,
-          }
-        : p,
-    );
-  }, [liveStats, room, selfPlayer, typingState.currentWordIndex]);
+    return room.players.map((p) => {
+      if (p.playerId !== selfPlayer?.playerId) {
+        return p;
+      }
+      if (
+        room.status === "racing" &&
+        selfPlayer.role === "racer" &&
+        selfPlayer.status === "connected"
+      ) {
+        return {
+          ...p,
+          duck: selfDuck,
+          completedWords: typingState.currentWordIndex,
+          charIndex: liveStats.charIndex,
+          wpmTenths: liveStats.wpmTenths,
+          accuracyBps: liveStats.accuracyBps,
+        };
+      }
+      return { ...p, duck: selfDuck };
+    });
+  }, [liveStats, room, selfDuck, selfPlayer, typingState.currentWordIndex]);
 
   const handleFindNewMatch = useCallback(async () => {
     if (!resolvedBaseUrl || isFindingNewMatch) {
@@ -573,7 +579,7 @@ export function MultiplayerRoom({
           data-rival-cursor={rival.playerId}
           data-rival-name={rival.displayName}
           title={`${rival.displayName} (${(rival.wpmTenths / 10).toFixed(0)} WPM)`}
-          className="pointer-events-none absolute -left-[1px] -top-[0.1em] bottom-[0.1em] w-[2px] rounded-full opacity-80"
+          className="pointer-events-none absolute -left-[1px] -top-[0.1em] bottom-[0.1em] w-[2px] rounded-full opacity-90"
           style={{
             backgroundColor: getRivalColor(
               room.players,
@@ -783,6 +789,8 @@ export function MultiplayerRoom({
             showWpm={visual.showLiveWpm}
             showAccuracy={visual.showLiveAccuracy}
             density={activeLayout.hudDensity}
+            duck={selfDuck}
+            showDuckTrack={false}
           />
 
           {showRaceTrack && !isRightTrack ? (
@@ -875,6 +883,15 @@ export function MultiplayerRoom({
                   ) : null}
                 </div>
               )}
+
+              {isRightTrack ? (
+                <SharedDuckSprintRail
+                  players={trackPlayers}
+                  selfPlayerId={room.selfPlayerId}
+                  totalWords={prompt?.words.length ?? room.totalWords}
+                  promptLength={prompt?.text.length}
+                />
+              ) : null}
 
               {typingState.pasteBlockedCount > 0 ? (
                 <div className="flex justify-end">

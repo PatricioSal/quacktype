@@ -134,7 +134,7 @@ export function MatchResults({
               <div className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
                 Accuracy
               </div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--accent-secondary)]">
                 {formatAccuracy(summary.metrics.accuracyBps)}
               </div>
             </div>

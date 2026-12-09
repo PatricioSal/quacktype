@@ -495,3 +495,10 @@ export function usePreferences(): PreferencesContextValue {
   }
   return ctx;
 }
+
+/**
+ * Returns the preferences context when rendered inside `PreferencesProvider`, or `null` otherwise.
+ */
+export function useOptionalPreferences(): PreferencesContextValue | null {
+  return useContext(PreferencesContext);
+}

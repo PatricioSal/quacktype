@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report something broken or behaving unexpectedly in Typing Arena
+description: Report something broken or behaving unexpectedly in QuackType
 title: "[Bug]: "
 labels: ["bug"]
 body:

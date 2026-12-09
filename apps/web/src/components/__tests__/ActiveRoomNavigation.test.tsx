@@ -246,7 +246,7 @@ describe("ActiveRoomProvider, AppNav, LeaveRoomDialog, ActiveRoomHost & RoomRout
     );
   });
 
-  it("prompts confirmation on Solo, Multiplayer, and Typing Arena logo clicks, supports Stay/Escape/backdrop cancel, and leaves on confirm", () => {
+  it("prompts confirmation on Solo, Multiplayer, and QuackType logo clicks, supports Stay/Escape/backdrop cancel, and leaves on confirm", () => {
     usePathnameMock.mockReturnValue("/room/AB2C3D");
     render(<TestShell routeRoomCode="AB2C3D" />);
 
@@ -280,8 +280,8 @@ describe("ActiveRoomProvider, AppNav, LeaveRoomDialog, ActiveRoomHost & RoomRout
     expect(pushMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("active-room-host")).toBeInTheDocument();
 
-    // 2. Clicking Typing Arena logo opens dialog; Escape cancels
-    const logoLink = screen.getByRole("link", { name: /typing arena/i });
+    // 2. Clicking QuackType logo opens dialog; Escape cancels
+    const logoLink = screen.getByRole("link", { name: /quacktype/i });
     const logoClick = new MouseEvent("click", { bubbles: true, cancelable: true });
     fireEvent(logoLink, logoClick);
     expect(logoClick.defaultPrevented).toBe(true);

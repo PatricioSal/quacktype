@@ -1,11 +1,14 @@
-import type {
-  Difficulty,
-  LeaderboardEntryDto,
-  LeaderboardResponse,
-  MatchMode,
-  ProfileResponse,
-  RoomType,
-  TelemetrySummary,
+import {
+  DuckCosmeticsSchema,
+  type Difficulty,
+  type DuckCosmetics,
+  type LeaderboardEntryDto,
+  type LeaderboardResponse,
+  type MatchMode,
+  type ProfileResponse,
+  type RoomType,
+  type TelemetrySummary,
+  type VisualSettings,
 } from "@typing-game/shared";
 import {
   and,
@@ -23,9 +26,20 @@ import { resolveDisplayName } from "../lib/display-name";
 import {
   leaderboardEntries,
   recentMatches,
+  userPreferences,
   userStats,
   users,
 } from "./schema";
+
+function extractDuckCosmetics(
+  visualSettings: VisualSettings | null | undefined,
+): DuckCosmetics | null {
+  if (!visualSettings?.duck) {
+    return null;
+  }
+  const parsed = DuckCosmeticsSchema.safeParse(visualSettings.duck);
+  return parsed.success ? parsed.data : null;
+}
 
 export const MAX_RECENT_MATCHES_PER_USER = 25;
 
@@ -234,9 +248,14 @@ export async function getLeaderboard(
         bestWpmTenths: leaderboardEntries.bestWpmTenths,
         accuracyBps: leaderboardEntries.accuracyBps,
         achievedAt: leaderboardEntries.achievedAt,
+        visualSettings: userPreferences.visualSettings,
       })
       .from(leaderboardEntries)
       .innerJoin(users, eq(leaderboardEntries.userId, users.id))
+      .leftJoin(
+        userPreferences,
+        eq(userPreferences.userId, leaderboardEntries.userId),
+      )
       .where(bucketFilter)
       .orderBy(
         desc(leaderboardEntries.bestWpmTenths),
@@ -258,6 +277,7 @@ export async function getLeaderboard(
     bestWpmTenths: row.bestWpmTenths,
     accuracyBps: row.accuracyBps,
     achievedAt: row.achievedAt.toISOString(),
+    duck: extractDuckCosmetics(row.visualSettings),
   }));
 
   const totalPlayers = Number(countRows[0]?.count ?? 0);
@@ -280,9 +300,14 @@ export async function getLeaderboard(
           bestWpmTenths: leaderboardEntries.bestWpmTenths,
           accuracyBps: leaderboardEntries.accuracyBps,
           achievedAt: leaderboardEntries.achievedAt,
+          visualSettings: userPreferences.visualSettings,
         })
         .from(leaderboardEntries)
         .innerJoin(users, eq(leaderboardEntries.userId, users.id))
+        .leftJoin(
+          userPreferences,
+          eq(userPreferences.userId, leaderboardEntries.userId),
+        )
         .where(
           and(
             bucketFilter,
@@ -323,6 +348,7 @@ export async function getLeaderboard(
           bestWpmTenths: userRow.bestWpmTenths,
           accuracyBps: userRow.accuracyBps,
           achievedAt: userRow.achievedAt.toISOString(),
+          duck: extractDuckCosmetics(userRow.visualSettings),
         };
       }
     }

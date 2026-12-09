@@ -2,15 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Typing Arena",
+  title: "Terms of Service — QuackType",
   description:
-    "Eligibility, fair play rules, display name conduct, intellectual property, and service terms for Typing Arena.",
+    "Eligibility, fair play rules, display name conduct, intellectual property, and service terms for QuackType.",
 };
 
 function getSupportEmail(): string {
   return (
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() ||
-    "support@typingarena.example"
+    "support@quacktype.com"
   );
 }
 
@@ -25,7 +25,7 @@ export default function TermsPage() {
             Terms of Service
           </h1>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
-            By using Typing Arena or creating an account, you agree to the
+            By using QuackType or creating an account, you agree to the
             following terms.
           </p>
         </header>
@@ -36,7 +36,7 @@ export default function TermsPage() {
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
             You must be at least 13 years old (or at least 16 years old in the
-            EEA and UK, where required by local law) to create a Typing Arena
+            EEA and UK, where required by local law) to create a QuackType
             account. Guest mode requires no account and stores visual settings
             only in your browser.
           </p>
@@ -73,8 +73,8 @@ export default function TermsPage() {
             4. Content &amp; Intellectual Property
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
-            The Typing Arena software, interface design, branding, and original
-            curated typing passages belong to Typing Arena and its contributors.
+            The QuackType software, interface design, branding, and original
+            curated typing passages belong to QuackType and its contributors.
             You may use the service for personal practice and competition, but
             may not scrape, redistribute, or exploit the platform in ways that
             harm service availability.
@@ -86,7 +86,7 @@ export default function TermsPage() {
             5. Service Availability, Disclaimer &amp; Account Deletion
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
-            Typing Arena is provided on an &ldquo;as is&rdquo; and &ldquo;as
+            QuackType is provided on an &ldquo;as is&rdquo; and &ldquo;as
             available&rdquo; basis without warranties of uninterrupted uptime or
             error-free operation. You may stop using the service or permanently
             delete your account at any time from your{" "}

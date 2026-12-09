@@ -205,6 +205,7 @@ function toPublicPlayerState(record: RoomPlayerRecord): RoomPlayerState {
     placement: record.placement,
     durationMs: record.durationMs,
     finishedAt: record.finishedAt,
+    ...(record.duck ? { duck: record.duck } : {}),
   };
 }
 
@@ -231,6 +232,7 @@ function createPacerBotPlayer(
     placement: null,
     durationMs: null,
     finishedAt: null,
+    duck: { finish: "cyber-duck", accessory: "none", trail: "minimal-line" },
     joinedAt: now,
   };
 }
@@ -1493,6 +1495,9 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     const existing = state.players.find((p) => p.playerId === playerId);
     if (existing) {
       this.supersedeExistingSockets(playerId, att.socketId);
+      if (parsedHello.data.duck) {
+        existing.duck = parsedHello.data.duck;
+      }
       if (existing.status === "reconnecting") {
         existing.status = "connected";
         delete state.reconnectDeadlines[playerId];
@@ -1578,6 +1583,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       placement: null,
       durationMs: null,
       finishedAt: null,
+      ...(parsedHello.data.duck ? { duck: parsedHello.data.duck } : {}),
       joinedAt: now,
     });
 

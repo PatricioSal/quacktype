@@ -717,4 +717,43 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
       BUILT_IN_LAYOUT_PRESETS.minimal,
     );
   });
+
+  it("persists theme-independent duck finish, accessory, and race trail across page theme switches", () => {
+    renderSettingsShell();
+
+    const finishGroup = screen.getByRole("group", { name: /duck finish/i });
+    fireEvent.click(
+      within(finishGroup).getByRole("button", { name: /classic gold/i }),
+    );
+
+    const accessoryGroup = screen.getByRole("group", { name: /duck accessory/i });
+    fireEvent.click(
+      within(accessoryGroup).getByRole("button", { name: /crown/i }),
+    );
+
+    const trailGroup = screen.getByRole("group", { name: /race trail/i });
+    fireEvent.click(
+      within(trailGroup).getByRole("button", { name: /sparks/i }),
+    );
+
+    // Switch page theme to Paper Light and verify duck stays Classic Gold + Crown
+    const themeGroup = screen.getByRole("group", { name: /theme/i });
+    fireEvent.click(within(themeGroup).getByRole("button", { name: /paper/i }));
+    expect(document.documentElement.dataset.theme).toBe("paper");
+
+    const customizer = screen.getByTestId("duck-customizer-panel");
+    const previewDuck = within(customizer).getByTestId("duck-avatar");
+    expect(previewDuck).toHaveAttribute("data-duck-finish", "classic-gold");
+    expect(previewDuck).toHaveAttribute("data-duck-accessory", "crown");
+
+    const storedVisual = JSON.parse(
+      localStorage.getItem(STORAGE_KEYS.visual) ?? "{}",
+    );
+    expect(storedVisual.theme).toBe("paper");
+    expect(storedVisual.duck).toEqual({
+      finish: "classic-gold",
+      accessory: "crown",
+      trail: "sparks",
+    });
+  });
 });

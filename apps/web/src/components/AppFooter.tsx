@@ -29,8 +29,11 @@ export function AppFooter() {
 
   return (
     <footer className="border-t border-[var(--border)] bg-[var(--surface)]/60">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 text-xs text-[var(--muted)] sm:px-6">
-        <p>Guest mode stores settings locally · Accounts for ages 13+</p>
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 text-xs text-[var(--muted)] sm:px-6">
+        <p>
+          <span className="font-medium text-[var(--text)]">QuackType</span> ·{" "}
+          Guest mode stores settings locally · Accounts for ages 13+
+        </p>
 
         <nav aria-label="Footer" className="flex flex-wrap items-center gap-4">
           <a

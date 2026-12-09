@@ -3,9 +3,14 @@ import * as SettingsExports from "../settings";
 import {
   BUILT_IN_LAYOUT_PRESETS,
   CaretStyleSchema,
+  DEFAULT_DUCK_COSMETICS,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
   DisplayNameSchema,
+  DuckAccessorySchema,
+  DuckCosmeticsSchema,
+  DuckFinishSchema,
+  DuckTrailSchema,
   FontFamilySchema,
   FontSizeSchema,
   GuestIdentitySchema,
@@ -16,8 +21,10 @@ import {
   ThemeIdSchema,
   UserRoleSchema,
   VisualSettingsSchema,
+  getDeterministicDuck,
   hasProAccess,
   matchesBuiltInPreset,
+  resolveDuckCosmetics,
 } from "../settings";
 
 describe("Theme registry and schemas", () => {
@@ -40,6 +47,7 @@ describe("Theme registry and schemas", () => {
       "text",
       "muted",
       "accent",
+      "accentSecondary",
       "error",
       "caret",
     ] as const;
@@ -189,5 +197,54 @@ describe("Guest identity and plan schemas", () => {
     expect(hasProAccess({ plan: "pro", role: "user" })).toBe(true);
     expect(hasProAccess({ plan: "free", role: "admin" })).toBe(true);
     expect(hasProAccess({ plan: "pro", role: "admin" })).toBe(true);
+  });
+});
+
+describe("DuckCosmeticsSchema and helpers", () => {
+  it("validates finishes, accessories, trails, and optional VisualSettings.duck", () => {
+    expect(DuckFinishSchema.parse("mallard-teal")).toBe("mallard-teal");
+    expect(DuckFinishSchema.parse("cyber-duck")).toBe("cyber-duck");
+    expect(DuckFinishSchema.safeParse("neon-duck").success).toBe(false);
+
+    expect(DuckAccessorySchema.parse("wizard-hat")).toBe("wizard-hat");
+    expect(DuckAccessorySchema.safeParse("jetpack").success).toBe(false);
+
+    expect(DuckTrailSchema.parse("sparks")).toBe("sparks");
+    expect(DuckTrailSchema.safeParse("rainbow").success).toBe(false);
+
+    const validDuck = {
+      finish: "classic-gold",
+      accessory: "crown",
+      trail: "subtle-ripple",
+    } as const;
+    expect(DuckCosmeticsSchema.parse(validDuck)).toEqual(validDuck);
+
+    expect(
+      VisualSettingsSchema.parse({
+        ...DEFAULT_VISUAL_SETTINGS,
+        duck: validDuck,
+      }).duck,
+    ).toEqual(validDuck);
+  });
+
+  it("resolves nullish ducks to defaults and produces deterministic fallback ducks", () => {
+    expect(resolveDuckCosmetics(undefined)).toEqual(DEFAULT_DUCK_COSMETICS);
+    expect(resolveDuckCosmetics(null)).toEqual(DEFAULT_DUCK_COSMETICS);
+    expect(
+      resolveDuckCosmetics({
+        finish: "coral",
+        accessory: "beanie",
+        trail: "sparks",
+      }),
+    ).toEqual({
+      finish: "coral",
+      accessory: "beanie",
+      trail: "sparks",
+    });
+
+    const duckA = getDeterministicDuck("user-123");
+    const duckB = getDeterministicDuck("user-123");
+    expect(duckA).toEqual(duckB);
+    expect(DuckCosmeticsSchema.safeParse(duckA).success).toBe(true);
   });
 });

@@ -1,6 +1,11 @@
 "use client";
 
-import type { LayoutConfig } from "@typing-game/shared";
+import {
+  DEFAULT_DUCK_COSMETICS,
+  type DuckCosmetics,
+  type LayoutConfig,
+} from "@typing-game/shared";
+import { DuckAvatar } from "./DuckAvatar";
 
 export interface LiveHudProps {
   wpm: number;
@@ -10,11 +15,19 @@ export interface LiveHudProps {
   showWpm: boolean;
   showAccuracy: boolean;
   density: LayoutConfig["hudDensity"];
+  duck?: DuckCosmetics;
+  showDuckTrack?: boolean;
+}
+
+function formatClockSeconds(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
 /**
- * Minimalist live telemetry strip rendered above the typing prompt.
- * Adapts spacing and metric detail to `LayoutConfig['hudDensity']`.
+ * QuackType live telemetry pill and slim Pond-Teal-to-Duck-Gold progress track
+ * with optional live duck rider above the typing prompt.
  */
 export function LiveHud({
   wpm,
@@ -24,6 +37,8 @@ export function LiveHud({
   showWpm,
   showAccuracy,
   density,
+  duck = DEFAULT_DUCK_COSMETICS,
+  showDuckTrack = true,
 }: LiveHudProps) {
   const safeProgress = Math.min(100, Math.max(0, Math.round(progressPercent)));
   const safeElapsed = Math.max(0, Math.floor(elapsedSec));
@@ -39,105 +54,108 @@ export function LiveHud({
       ? `${safeAccuracy.toFixed(1)}%`
       : `${Math.round(safeAccuracy)}%`;
 
-  const containerGap =
-    density === "compact"
-      ? "gap-2"
-      : density === "detailed"
-        ? "gap-3.5"
-        : "gap-2.5";
-
   const metricTextSize =
     density === "compact"
-      ? "text-lg"
+      ? "text-xl"
       : density === "detailed"
         ? "text-2xl"
-        : "text-xl";
+        : "text-[22px]";
+
+  const trailFillStyle =
+    duck.trail === "subtle-ripple"
+      ? "bg-gradient-to-r from-[var(--accent-secondary)] via-[#38bdf8] to-[var(--accent)]"
+      : duck.trail === "sparks"
+        ? "bg-gradient-to-r from-[var(--accent-secondary)] via-[var(--accent)] to-[#fb923c]"
+        : "bg-gradient-to-r from-[var(--accent-secondary)] to-[var(--accent)]";
 
   return (
     <section
       aria-label="Live sprint telemetry"
       data-testid="live-hud"
       data-hud-density={density}
-      className={`flex flex-col ${containerGap}`}
+      className="flex flex-col items-center gap-4"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-4">
-        <div
-          className={`flex flex-wrap items-baseline ${
-            density === "compact" ? "gap-5" : "gap-7"
-          }`}
-        >
-          {showWpm ? (
-            <div
-              data-testid="hud-wpm"
-              className="flex items-baseline gap-2"
+      <div className="inline-flex flex-wrap items-center justify-center gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-6 py-3 shadow-sm sm:gap-8">
+        {showWpm ? (
+          <div
+            data-testid="hud-wpm"
+            className="flex flex-col items-center gap-0.5"
+          >
+            <span
+              className={`${metricTextSize} font-bold tabular-nums leading-none tracking-tight text-[var(--text)]`}
             >
-              <span
-                className={`${metricTextSize} font-semibold tabular-nums tracking-tight text-[var(--accent)]`}
-              >
-                {formattedWpm}
-              </span>
-              <span className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                WPM
-              </span>
-            </div>
-          ) : null}
+              {formattedWpm}
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
+              WPM
+            </span>
+          </div>
+        ) : null}
 
-          {showAccuracy ? (
-            <div
-              data-testid="hud-accuracy"
-              className="flex items-baseline gap-2"
+        {showAccuracy ? (
+          <div
+            data-testid="hud-accuracy"
+            className="flex flex-col items-center gap-0.5"
+          >
+            <span
+              className={`${metricTextSize} font-bold tabular-nums leading-none tracking-tight text-[var(--accent-secondary)]`}
             >
-              <span
-                className={`${metricTextSize} font-semibold tabular-nums tracking-tight text-[var(--text)]`}
-              >
-                {formattedAccuracy}
-              </span>
-              <span className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                Acc
-              </span>
+              {formattedAccuracy}
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
+              ACC
+            </span>
+          </div>
+        ) : null}
+
+        <div
+          data-testid="hud-elapsed"
+          data-elapsed-sec={safeElapsed}
+          className="flex flex-col items-center gap-0.5"
+        >
+          <span
+            className={`${metricTextSize} font-bold tabular-nums leading-none tracking-tight text-[var(--accent)]`}
+          >
+            {formatClockSeconds(safeElapsed)}
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--muted)]">
+            TIME
+          </span>
+        </div>
+      </div>
+
+      <div className="flex w-full items-center gap-3">
+        <div className="relative flex-1 pt-5">
+          {showDuckTrack ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 -translate-x-1/2 transition-[left] duration-150 ease-out"
+              style={{ left: `${Math.min(98, Math.max(2, safeProgress))}%` }}
+            >
+              <DuckAvatar duck={duck} size={28} />
             </div>
           ) : null}
 
           <div
-            data-testid="hud-elapsed"
-            data-elapsed-sec={safeElapsed}
-            className="flex items-baseline gap-2"
+            role="progressbar"
+            aria-label="Sprint progress"
+            aria-valuenow={safeProgress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className={`w-full overflow-hidden rounded-full bg-[var(--border)]/75 ${
+              density === "detailed" ? "h-2" : "h-1.5"
+            }`}
           >
-            <span
-              className={`${metricTextSize} font-semibold tabular-nums tracking-tight text-[var(--text)]`}
-            >
-              {safeElapsed}s
-            </span>
-            <span className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-              Time
-            </span>
+            <div
+              className={`h-full rounded-full transition-[width] duration-150 ease-out ${trailFillStyle}`}
+              style={{ width: `${safeProgress}%` }}
+            />
           </div>
         </div>
 
-        {density !== "compact" ? (
-          <div className="flex items-baseline gap-1.5 text-xs tabular-nums text-[var(--muted)]">
-            <span>Progress</span>
-            <span className="font-medium text-[var(--text)]">
-              {safeProgress}%
-            </span>
-          </div>
-        ) : null}
-      </div>
-
-      <div
-        role="progressbar"
-        aria-label="Sprint progress"
-        aria-valuenow={safeProgress}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className={`w-full overflow-hidden rounded-full bg-[var(--border)]/70 ${
-          density === "detailed" ? "h-1.5" : "h-1"
-        }`}
-      >
-        <div
-          className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-150 ease-out"
-          style={{ width: `${safeProgress}%` }}
-        />
+        <span className="min-w-[2.5rem] pt-5 text-right text-xs font-medium tabular-nums text-[var(--muted)]">
+          {safeProgress}%
+        </span>
       </div>
     </section>
   );

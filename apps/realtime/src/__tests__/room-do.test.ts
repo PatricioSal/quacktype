@@ -1515,4 +1515,34 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
     const closeInfo = await ws.waitForClose();
     expect(closeInfo.code).toBe(WS_CLOSE_CODES.UNAUTHORIZED);
   });
+
+  it("propagates custom duck cosmetics from hello into room_snapshot and assigns Cyber Duck to Pacer Bot", async () => {
+    const code = await createPrivateRoom("easy");
+    const ws = await connectWs(code);
+    const customDuck = {
+      finish: "coral",
+      accessory: "beanie",
+      trail: "sparks",
+    } as const;
+    ws.send({
+      type: "hello",
+      guestId: "duck-guest-1",
+      displayName: "fast_beak",
+      duck: customDuck,
+    });
+
+    const snap = await ws.waitForMessage("room_snapshot");
+    expect(snap.room.players[0]?.duck).toEqual(customDuck);
+
+    ws.send({ type: "configure_pacer_bot", enabled: true, targetWpm: 80 });
+    const botSnap = await ws.waitForMessage("room_snapshot");
+    const botPlayer = botSnap.room.players.find((p) => p.role === "bot");
+    expect(botPlayer?.duck).toEqual({
+      finish: "cyber-duck",
+      accessory: "none",
+      trail: "minimal-line",
+    });
+
+    await ws.closeAndWait();
+  });
 });

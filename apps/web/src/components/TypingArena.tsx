@@ -17,6 +17,7 @@ import {
   createTypingState,
   generatePrompt,
   recordPasteBlocked,
+  resolveDuckCosmetics,
   type CompletedSprint,
   type Difficulty,
   type GeneratedPrompt,
@@ -677,11 +678,11 @@ export function TypingArena({
       className={`mx-auto flex w-full flex-col gap-6 ${BOX_WIDTH_CLASS[activeLayout.typingBoxWidth]}`}
     >
       {!isFinished ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col items-center gap-2">
           <div
             role="group"
             aria-label="Difficulty"
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1"
           >
             {DIFFICULTY_OPTIONS.map((tier) => {
               const isSelected = difficulty === tier.id;
@@ -691,9 +692,9 @@ export function TypingArena({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => handleDifficultyChange(tier.id)}
-                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                     isSelected
-                      ? "bg-[var(--surface-alt)] text-[var(--accent)]"
+                      ? "bg-[var(--accent)]/15 text-[var(--accent)] ring-1 ring-[var(--accent)]/40"
                       : "text-[var(--muted)] hover:text-[var(--text)]"
                   }`}
                 >
@@ -722,6 +723,8 @@ export function TypingArena({
         showWpm={visual.showLiveWpm}
         showAccuracy={visual.showLiveAccuracy}
         density={activeLayout.hudDensity}
+        duck={resolveDuckCosmetics(visual.duck)}
+        showDuckTrack
       />
 
       <div className="flex flex-col gap-5">

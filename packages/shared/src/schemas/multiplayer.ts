@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { DisplayNameSchema, PlanSchema, UserRoleSchema } from "./settings";
+import {
+  DisplayNameSchema,
+  DuckCosmeticsSchema,
+  PlanSchema,
+  UserRoleSchema,
+} from "./settings";
 import { DifficultySchema, TelemetrySummarySchema } from "./telemetry";
 
 export const MAX_PLAYERS = 4;
@@ -124,6 +129,7 @@ export const RoomPlayerStateSchema = z.object({
   placement: z.number().int().min(1).max(MAX_PLAYERS).nullable(),
   durationMs: z.number().int().nonnegative().nullable(),
   finishedAt: z.number().int().nonnegative().nullable().optional(),
+  duck: DuckCosmeticsSchema.optional(),
 });
 export type RoomPlayerState = z.infer<typeof RoomPlayerStateSchema>;
 
@@ -207,6 +213,7 @@ export const ClientWsHelloMessageSchema = z
     token: z.string().min(1).optional(),
     guestId: z.string().min(1).max(128).optional(),
     displayName: DisplayNameSchema.optional(),
+    duck: DuckCosmeticsSchema.optional(),
   })
   .refine(
     (msg) =>

@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "typing-game-realtime",
+  "name": "quacktype-realtime",
   "main": "src/index.ts",
   "compatibility_date": "2026-04-01",
   "durable_objects": {
@@ -51,10 +51,10 @@
   },
   "env": {
     "production": {
-      "name": "typing-game-realtime",
+      "name": "quacktype-realtime",
       "vars": {
-        "WEB_APP_URL": "https://typing-game-one-xi.vercel.app",
-        "REALTIME_ALLOWED_ORIGINS": "https://typing-game-one-xi.vercel.app"
+        "WEB_APP_URL": "https://quacktype.com",
+        "REALTIME_ALLOWED_ORIGINS": "https://quacktype.com,https://www.quacktype.com,https://typing-game-one-xi.vercel.app"
       },
       "durable_objects": {
         "bindings": [

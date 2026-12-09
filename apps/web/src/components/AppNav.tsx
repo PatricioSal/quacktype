@@ -9,11 +9,13 @@ import {
   type ActiveRoomStatus,
 } from "@/components/ActiveRoomProvider";
 import { AuthMenu } from "@/components/AuthMenu";
+import { QuackTypeLogo } from "@/components/QuackTypeLogo";
 
 const NAV_ITEMS = [
   { href: "/", label: "Solo" },
   { href: "/multiplayer", label: "Multiplayer" },
   { href: "/leaderboard", label: "Leaderboard" },
+  { href: "/profile", label: "Profile" },
   { href: "/settings", label: "Settings" },
 ] as const;
 
@@ -71,22 +73,18 @@ export function AppNav() {
   };
 
   return (
-    <header className="relative z-40 border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-sm">
+    <header className="relative z-40 border-b border-[var(--border)] bg-[var(--surface)]/85 backdrop-blur-sm">
       <nav
         aria-label="Primary navigation"
-        className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6"
+        className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-6">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-7">
           <Link
             href="/"
             onClick={(event) => handleProtectedClick(event, "/")}
-            className="flex shrink-0 items-center gap-2 rounded px-1 py-0.5 text-sm font-semibold tracking-tight text-[var(--text)] transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="flex shrink-0 items-center rounded-md px-1 py-0.5 text-[var(--text)] transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
-            <span
-              aria-hidden="true"
-              className="inline-block h-2 w-2 rounded-full bg-[var(--accent)]"
-            />
-            <span>Typing Arena</span>
+            <QuackTypeLogo size="md" />
           </Link>
 
           <ul className="flex flex-wrap items-center gap-1 sm:gap-2">
@@ -103,13 +101,19 @@ export function AppNav() {
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
                     onClick={(event) => handleProtectedClick(event, item.href)}
-                    className={`rounded-md px-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:px-2.5 ${
+                    className={`relative rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       isActive
-                        ? "bg-[var(--surface-alt)] text-[var(--accent)]"
-                        : "text-[var(--muted)] hover:bg-[var(--surface-alt)]/60 hover:text-[var(--text)]"
+                        ? "text-[var(--accent)]"
+                        : "text-[var(--muted)] hover:bg-[var(--surface-alt)]/50 hover:text-[var(--text)]"
                     }`}
                   >
                     {item.label}
+                    {isActive ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-2 -bottom-[9px] h-[2px] rounded-full bg-[var(--accent)]"
+                      />
+                    ) : null}
                   </Link>
                 </li>
               );

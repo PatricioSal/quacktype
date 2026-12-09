@@ -27,8 +27,24 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Typing Arena",
-  description: "Minimalist competitive typing sprints and telemetry.",
+  metadataBase: new URL("https://quacktype.com"),
+  title: "QuackType — Competitive Typing & Duck Races",
+  description:
+    "Fast, keyboard-first competitive typing sprints pairing distraction-free solo practice with live 4-player duck races, Pacer Bot, and Duck Locker cosmetics.",
+  openGraph: {
+    title: "QuackType — Competitive Typing & Duck Races",
+    description:
+      "Distraction-free solo typing sprints, live 4-player duck races, and theme-independent duck cosmetics.",
+    url: "https://quacktype.com",
+    siteName: "QuackType",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "QuackType — Competitive Typing & Duck Races",
+    description:
+      "Fast, keyboard-first competitive typing sprints and live 4-player duck races.",
+  },
 };
 
 export default async function RootLayout({

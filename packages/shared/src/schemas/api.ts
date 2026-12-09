@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   DisplayNameSchema,
+  DuckCosmeticsSchema,
   LayoutConfigSchema,
   PlanSchema,
   UserRoleSchema,
@@ -111,6 +112,7 @@ export const LeaderboardEntryDtoSchema = z.object({
   bestWpmTenths: z.number().int().nonnegative(),
   accuracyBps: z.number().int().min(0).max(10_000),
   achievedAt: z.string(),
+  duck: DuckCosmeticsSchema.nullable().optional(),
 });
 export type LeaderboardEntryDto = z.infer<typeof LeaderboardEntryDtoSchema>;
 
@@ -165,6 +167,7 @@ export const PersonalBestDtoSchema = z.object({
   bestWpmTenths: z.number().int().nonnegative(),
   accuracyBps: z.number().int().min(0).max(10_000),
   achievedAt: z.string(),
+  duck: DuckCosmeticsSchema.nullable().optional(),
 });
 export type PersonalBestDto = z.infer<typeof PersonalBestDtoSchema>;
 

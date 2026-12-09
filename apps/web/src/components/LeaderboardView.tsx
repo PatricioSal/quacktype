@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   LeaderboardResponseSchema,
+  getDeterministicDuck,
+  resolveDuckCosmetics,
   type Difficulty,
   type LeaderboardEntryDto,
   type LeaderboardResponse,
@@ -20,6 +22,8 @@ import {
   getModeLabel,
 } from "@/lib/format";
 import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
+import { DuckAvatar } from "./DuckAvatar";
+import { useOptionalPreferences } from "./PreferencesProvider";
 
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
@@ -65,6 +69,7 @@ function RankBadge({ rank }: { rank: number }) {
  */
 export function LeaderboardView() {
   const { user, isPending: isSessionPending } = useAuthSession();
+  const prefs = useOptionalPreferences();
   const currentUserId = user?.id ?? null;
 
   const [difficulty, setDifficulty] = useState<Difficulty>("easy");
@@ -139,7 +144,18 @@ export function LeaderboardView() {
   const activeDifficultyLabel = getDifficultyLabel(difficulty);
   const activeModeLabel = getModeLabel(mode);
   const entries: LeaderboardEntryDto[] = data?.entries ?? [];
+  const topThreeEntries = entries.slice(0, 3);
+  const remainingEntries = entries.slice(3);
   const showGuestCta = !isSessionPending && !user;
+
+  function resolveEntryDuck(entry: LeaderboardEntryDto) {
+    if (currentUserId && entry.userId === currentUserId && prefs?.visual.duck) {
+      return resolveDuckCosmetics(prefs.visual.duck);
+    }
+    return entry.duck
+      ? resolveDuckCosmetics(entry.duck)
+      : getDeterministicDuck(entry.userId);
+  }
 
   return (
     <section
@@ -208,28 +224,39 @@ export function LeaderboardView() {
         <div
           role="status"
           data-testid="current-user-rank-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3 text-sm text-[var(--text)]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3 text-sm text-[var(--text)]"
         >
-          <span className="font-medium">
-            Your Rank:{" "}
-            <strong className="font-semibold tabular-nums text-[var(--accent)]">
-              #{data.currentUserRank}
-            </strong>{" "}
-            of{" "}
-            <span className="tabular-nums">{data.totalPlayers}</span>
-            {data.currentUserEntry ? (
-              <>
-                {" — "}
-                <span className="font-semibold tabular-nums">
-                  {formatWpm(data.currentUserEntry.bestWpmTenths)} WPM
-                </span>
-                {" · "}
-                <span className="tabular-nums">
-                  {formatAccuracy(data.currentUserEntry.accuracyBps)}
-                </span>
-              </>
-            ) : null}
-          </span>
+          <div className="flex items-center gap-3">
+            <DuckAvatar
+              duck={
+                data.currentUserEntry
+                  ? resolveEntryDuck(data.currentUserEntry)
+                  : resolveDuckCosmetics(prefs?.visual.duck)
+              }
+              size={28}
+              framed
+            />
+            <span className="font-medium">
+              Your Rank:{" "}
+              <strong className="font-semibold tabular-nums text-[var(--accent)]">
+                #{data.currentUserRank}
+              </strong>{" "}
+              of{" "}
+              <span className="tabular-nums">{data.totalPlayers}</span>
+              {data.currentUserEntry ? (
+                <>
+                  {" — "}
+                  <span className="font-semibold tabular-nums">
+                    {formatWpm(data.currentUserEntry.bestWpmTenths)} WPM
+                  </span>
+                  {" · "}
+                  <span className="tabular-nums">
+                    {formatAccuracy(data.currentUserEntry.accuracyBps)}
+                  </span>
+                </>
+              ) : null}
+            </span>
+          </div>
           <span className="text-xs text-[var(--muted)]">
             {activeDifficultyLabel} · {activeModeLabel}
           </span>
@@ -328,67 +355,135 @@ export function LeaderboardView() {
           </Link>
         </div>
       ) : !error ? (
-        <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border)] bg-[var(--surface-alt)]/50 text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                <th scope="col" className="px-4 py-3">
-                  Rank
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  Player
-                </th>
-                <th scope="col" className="px-4 py-3 text-right">
-                  Net WPM
-                </th>
-                <th scope="col" className="px-4 py-3 text-right">
-                  Accuracy
-                </th>
-                <th scope="col" className="px-4 py-3 text-right">
-                  Achieved
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {entries.map((entry) => {
-                const isCurrentUser =
-                  currentUserId !== null && entry.userId === currentUserId;
-                return (
-                  <tr
-                    key={`${entry.userId}-${entry.rank}`}
-                    className={
-                      isCurrentUser
-                        ? "bg-[var(--accent)]/10"
-                        : "transition-colors hover:bg-[var(--surface-alt)]/40"
-                    }
-                  >
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <RankBadge rank={entry.rank} />
-                    </td>
-                    <td className="px-4 py-3 font-medium text-[var(--text)]">
-                      <span className="inline-flex items-center gap-2">
-                        <span className="truncate">{entry.displayName}</span>
-                        {isCurrentUser ? (
-                          <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-                            You
-                          </span>
-                        ) : null}
+        <div className="flex flex-col gap-5">
+          {/* Top-3 Spotlight Row matching Mockup 08 */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {topThreeEntries.map((entry) => {
+              const isCurrentUser =
+                currentUserId !== null && entry.userId === currentUserId;
+              const topStripe =
+                entry.rank === 1
+                  ? "border-t-2 border-t-[#facc15]"
+                  : entry.rank === 2
+                    ? "border-t-2 border-t-[#94a3b8]"
+                    : "border-t-2 border-t-[#d97706]";
+              return (
+                <div
+                  key={`${entry.userId}-${entry.rank}`}
+                  data-testid={`leaderboard-spotlight-${entry.rank}`}
+                  className={`flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 ${topStripe} ${
+                    isCurrentUser ? "ring-1 ring-[var(--accent)]/40" : ""
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <RankBadge rank={entry.rank} />
+                    {isCurrentUser ? (
+                      <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                        You
                       </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-[var(--accent)]">
-                      {formatWpm(entry.bestWpmTenths)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-[var(--text)]">
-                      {formatAccuracy(entry.accuracyBps)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-[var(--muted)]">
-                      {formatDate(entry.achievedAt)}
-                    </td>
+                    ) : (
+                      <span className="text-[11px] tabular-nums text-[var(--muted)]">
+                        {formatDate(entry.achievedAt)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3.5">
+                    <DuckAvatar duck={resolveEntryDuck(entry)} size={48} framed />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-[var(--muted)]">
+                        {entry.displayName}
+                      </p>
+                      <div className="mt-0.5 flex items-baseline gap-1.5">
+                        <span className="text-xl font-bold tabular-nums text-[var(--text)]">
+                          {formatWpm(entry.bestWpmTenths)}
+                        </span>
+                        <span className="text-xs font-semibold text-[var(--accent)]">
+                          WPM
+                        </span>
+                      </div>
+                      <div className="text-xs tabular-nums text-[var(--muted)]">
+                        <span className="text-[var(--accent-secondary)]">
+                          {formatAccuracy(entry.accuracyBps)}
+                        </span>{" "}
+                        <span>ACC</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {remainingEntries.length > 0 ? (
+            <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-alt)]/50 text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
+                    <th scope="col" className="px-4 py-3">
+                      Rank
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Player
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      Net WPM
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      Accuracy
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      Achieved
+                    </th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {remainingEntries.map((entry) => {
+                    const isCurrentUser =
+                      currentUserId !== null && entry.userId === currentUserId;
+                    return (
+                      <tr
+                        key={`${entry.userId}-${entry.rank}`}
+                        className={
+                          isCurrentUser
+                            ? "bg-[var(--accent)]/10"
+                            : "transition-colors hover:bg-[var(--surface-alt)]/40"
+                        }
+                      >
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <RankBadge rank={entry.rank} />
+                        </td>
+                        <td className="px-4 py-3 font-medium text-[var(--text)]">
+                          <span className="inline-flex items-center gap-2.5">
+                            <DuckAvatar
+                              duck={resolveEntryDuck(entry)}
+                              size={24}
+                              framed
+                            />
+                            <span className="truncate">{entry.displayName}</span>
+                            {isCurrentUser ? (
+                              <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                                You
+                              </span>
+                            ) : null}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-[var(--accent)]">
+                          {formatWpm(entry.bestWpmTenths)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-[var(--text)]">
+                          {formatAccuracy(entry.accuracyBps)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-[var(--muted)]">
+                          {formatDate(entry.achievedAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

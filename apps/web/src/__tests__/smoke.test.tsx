@@ -11,7 +11,7 @@ describe("HomePage", () => {
         <HomePage />
       </PreferencesProvider>,
     );
-    expect(screen.getByRole("heading", { name: /typing arena/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /quacktype/i })).toBeInTheDocument();
     expect(screen.getByText(new RegExp(SHARED_VERSION))).toBeInTheDocument();
   });
 });

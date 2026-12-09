@@ -8,6 +8,7 @@ import {
   normalizeRoomCode,
   type ClientWsMessage,
   type Difficulty,
+  type DuckCosmetics,
   type GuestIdentity,
   type RoomPlayerState,
   type RoomSnapshot,
@@ -39,6 +40,7 @@ export type RoomConnectionState =
 
 export interface UseRoomConnectionDeps {
   guest: GuestIdentity;
+  duck?: DuckCosmetics;
   userId: string | null;
   isAuthPending: boolean;
   realtimeBaseUrl?: string | null;
@@ -126,6 +128,7 @@ export function useRoomConnection(
 ): UseRoomConnectionResult {
   const {
     guest,
+    duck,
     userId,
     isAuthPending,
     realtimeBaseUrl,
@@ -175,6 +178,8 @@ export function useRoomConnection(
   fatalErrorRef.current = fatalError;
   const guestRef = useRef(guest);
   guestRef.current = guest;
+  const duckRef = useRef(duck);
+  duckRef.current = duck;
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
   const fetchAuthTokenRef = useRef(fetchAuthToken);
@@ -511,11 +516,16 @@ export function useRoomConnection(
             return;
           }
           helloMessage = tokenResult
-            ? { type: "hello", token: tokenResult.token }
+            ? {
+                type: "hello",
+                token: tokenResult.token,
+                ...(duckRef.current ? { duck: duckRef.current } : {}),
+              }
             : {
                 type: "hello",
                 guestId: guestRef.current.guestId,
                 displayName: guestRef.current.displayName,
+                ...(duckRef.current ? { duck: duckRef.current } : {}),
               };
         } catch (err: unknown) {
           if (cancelled) {
@@ -536,6 +546,7 @@ export function useRoomConnection(
           type: "hello",
           guestId: guestRef.current.guestId,
           displayName: guestRef.current.displayName,
+          ...(duckRef.current ? { duck: duckRef.current } : {}),
         };
       }
 

@@ -10,9 +10,9 @@ export async function generateMetadata({
   const { code } = await params;
   const normalized = normalizeRoomCode(code);
   return {
-    title: `Room ${normalized} — Typing Arena`,
+    title: `Room ${normalized} — QuackType`,
     description:
-      "Live 4-player Strict Word Lock multiplayer typing sprint with real-time progress tracking.",
+      "Live 4-player Strict Word Lock multiplayer duck race with real-time progress tracking.",
   };
 }
 

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { resolveDuckCosmetics } from "@typing-game/shared";
+import { DuckAvatar } from "@/components/DuckAvatar";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
 import { signOut, useAuthSession } from "@/lib/auth-client";
@@ -10,7 +12,8 @@ import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 
 export function AuthMenu() {
   const pathname = usePathname();
-  const { guest } = usePreferences();
+  const { guest, visual } = usePreferences();
+  const duck = resolveDuckCosmetics(visual.duck);
   const { user } = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -73,9 +76,16 @@ export function AuthMenu() {
       <div className="flex shrink-0 items-center gap-2">
         <Link
           href="/profile"
-          title="View profile and personal bests"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          title="View profile and Duck Locker"
+          className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] py-1 pl-1.5 pr-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
+          <span className="relative inline-flex shrink-0 items-center justify-center rounded-full bg-[#0b0d11] p-0.5 ring-1 ring-[#262f3f]">
+            <DuckAvatar duck={duck} size={20} />
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-[#12161d] bg-[#22c55e]"
+            />
+          </span>
           <span className="max-w-[10rem] truncate">{guest.displayName}</span>
         </Link>
 
@@ -94,9 +104,12 @@ export function AuthMenu() {
     <div ref={containerRef} className="relative flex shrink-0 items-center gap-2">
       <Link
         href="/settings"
-        title="Edit guest display name and preferences"
-        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        title="Edit guest display name and customize your duck"
+        className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] py-1 pl-1.5 pr-3 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       >
+        <span className="inline-flex shrink-0 items-center justify-center rounded-full bg-[#0b0d11] p-0.5 ring-1 ring-[#262f3f]">
+          <DuckAvatar duck={duck} size={20} />
+        </span>
         <span className="max-w-[10rem] truncate">{guest.displayName}</span>
       </Link>
 

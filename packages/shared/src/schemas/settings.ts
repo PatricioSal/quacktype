@@ -18,25 +18,27 @@ export interface ThemePalette {
   readonly text: string;
   readonly muted: string;
   readonly accent: string;
+  readonly accentSecondary: string;
   readonly error: string;
   readonly caret: string;
 }
 
 export const THEMES: Record<ThemeId, ThemePalette> = {
   obsidian: {
-    name: "Obsidian",
+    name: "Obsidian Dark",
     bg: "#0b0d11",
     surface: "#12161d",
     surfaceAlt: "#191f2a",
     border: "#262f3f",
     text: "#e8edf5",
     muted: "#7d899d",
-    accent: "#38bdf8",
+    accent: "#facc15",
+    accentSecondary: "#2dd4bf",
     error: "#f87171",
-    caret: "#38bdf8",
+    caret: "#facc15",
   },
   paper: {
-    name: "Paper",
+    name: "Paper Light",
     bg: "#f8f7f4",
     surface: "#ffffff",
     surfaceAlt: "#efede8",
@@ -44,6 +46,7 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     text: "#18181b",
     muted: "#71717a",
     accent: "#0f766e",
+    accentSecondary: "#ca8a04",
     error: "#dc2626",
     caret: "#0f766e",
   },
@@ -55,12 +58,13 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     border: "#4c566a",
     text: "#eceff4",
     muted: "#9aa5b8",
-    accent: "#88c0d0",
+    accent: "#ebcb8b",
+    accentSecondary: "#88c0d0",
     error: "#bf616a",
-    caret: "#88c0d0",
+    caret: "#ebcb8b",
   },
   terminal: {
-    name: "Terminal",
+    name: "Terminal Green",
     bg: "#090d0a",
     surface: "#101712",
     surfaceAlt: "#162119",
@@ -68,6 +72,7 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     text: "#d8f3dc",
     muted: "#6c9a76",
     accent: "#4ade80",
+    accentSecondary: "#2dd4bf",
     error: "#fb7185",
     caret: "#4ade80",
   },
@@ -80,10 +85,104 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     text: "#2c241b",
     muted: "#7b6d5a",
     accent: "#b45309",
+    accentSecondary: "#0f766e",
     error: "#b91c1c",
     caret: "#b45309",
   },
 };
+
+export const DuckFinishSchema = z.enum([
+  "mallard-teal",
+  "classic-gold",
+  "midnight-onyx",
+  "coral",
+  "sakura-pink",
+  "cyber-duck",
+]);
+export type DuckFinish = z.infer<typeof DuckFinishSchema>;
+
+export const DuckAccessorySchema = z.enum([
+  "none",
+  "shades",
+  "crown",
+  "headphones",
+  "beanie",
+  "wizard-hat",
+]);
+export type DuckAccessory = z.infer<typeof DuckAccessorySchema>;
+
+export const DuckTrailSchema = z.enum([
+  "minimal-line",
+  "subtle-ripple",
+  "sparks",
+]);
+export type DuckTrail = z.infer<typeof DuckTrailSchema>;
+
+export const DuckCosmeticsSchema = z.object({
+  finish: DuckFinishSchema,
+  accessory: DuckAccessorySchema,
+  trail: DuckTrailSchema,
+});
+export type DuckCosmetics = z.infer<typeof DuckCosmeticsSchema>;
+
+export const DEFAULT_DUCK_COSMETICS: DuckCosmetics = {
+  finish: "mallard-teal",
+  accessory: "shades",
+  trail: "minimal-line",
+};
+
+const STANDARD_DUCK_FINISHES: readonly DuckFinish[] = [
+  "mallard-teal",
+  "classic-gold",
+  "midnight-onyx",
+  "coral",
+  "sakura-pink",
+];
+
+const STANDARD_DUCK_ACCESSORIES: readonly DuckAccessory[] = [
+  "shades",
+  "crown",
+  "headphones",
+  "beanie",
+  "wizard-hat",
+];
+
+/**
+ * Resolves optional or nullish duck cosmetics to a complete `DuckCosmetics` config.
+ */
+export function resolveDuckCosmetics(
+  duck?: DuckCosmetics | null,
+): DuckCosmetics {
+  if (!duck) {
+    return { ...DEFAULT_DUCK_COSMETICS };
+  }
+  const parsed = DuckCosmeticsSchema.safeParse(duck);
+  return parsed.success ? parsed.data : { ...DEFAULT_DUCK_COSMETICS };
+}
+
+/**
+ * Deterministically derives a distinct default duck from a player or user ID
+ * when a player has not customized their own duck yet.
+ */
+export function getDeterministicDuck(seedId: string): DuckCosmetics {
+  let hash = 2166136261;
+  for (let i = 0; i < seedId.length; i += 1) {
+    hash ^= seedId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const unsigned = hash >>> 0;
+  const finish =
+    STANDARD_DUCK_FINISHES[unsigned % STANDARD_DUCK_FINISHES.length] ??
+    "mallard-teal";
+  const accessory =
+    STANDARD_DUCK_ACCESSORIES[(unsigned >>> 4) % STANDARD_DUCK_ACCESSORIES.length] ??
+    "shades";
+  return {
+    finish,
+    accessory,
+    trail: "minimal-line",
+  };
+}
 
 export const FontFamilySchema = z.enum([
   "jetbrains-mono",
@@ -107,6 +206,7 @@ export const VisualSettingsSchema = z.object({
   showLiveWpm: z.boolean(),
   showLiveAccuracy: z.boolean(),
   soundEnabled: z.boolean(),
+  duck: DuckCosmeticsSchema.optional(),
 });
 export type VisualSettings = z.infer<typeof VisualSettingsSchema>;
 

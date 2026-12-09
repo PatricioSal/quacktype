@@ -265,13 +265,14 @@ export function MultiplayerLobby({
       ) : null}
 
       <div className="grid gap-5 md:grid-cols-2">
-        <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-[var(--text)]">
-                Start a Sprint
+                Start a Duck Race
               </h2>
-              <span className="text-xs tabular-nums text-[var(--muted)]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-xs tabular-nums text-[var(--muted)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
                 Up to {MAX_PLAYERS} players
               </span>
             </div>
@@ -411,7 +412,8 @@ export function MultiplayerLobby({
           <h2 className="text-sm font-semibold text-[var(--text)]">
             Open Public Rooms
           </h2>
-          <span className="text-xs tabular-nums text-[var(--muted)]">
+          <span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[var(--muted)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e]" aria-hidden="true" />
             {rooms.length} {rooms.length === 1 ? "room" : "rooms"} ·{" "}
             {MAX_PLAYERS} players max
           </span>

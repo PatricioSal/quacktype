@@ -2,15 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Typing Arena",
+  title: "Privacy Policy — QuackType",
   description:
-    "How Typing Arena handles guest preferences, optional account data, leaderboards, cookies, children's privacy, and self-service account deletion.",
+    "How QuackType handles guest preferences, optional account data, leaderboards, cookies, children's privacy, and self-service account deletion.",
 };
 
 function getSupportEmail(): string {
   return (
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() ||
-    "support@typingarena.example"
+    "support@quacktype.com"
   );
 }
 
@@ -25,7 +25,7 @@ export default function PrivacyPage() {
             Privacy Policy
           </h1>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
-            Typing Arena is built to stay lightweight and transparent. You can
+            QuackType is built to stay lightweight and transparent. You can
             practice as a guest without creating an account, or sign in to save
             your scores and settings.
           </p>
@@ -109,7 +109,7 @@ export default function PrivacyPage() {
             4. Infrastructure &amp; Subprocessors
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
-            Typing Arena relies on the following core infrastructure providers
+            QuackType relies on the following core infrastructure providers
             to operate the service:
           </p>
           <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--muted)]">
@@ -165,7 +165,7 @@ export default function PrivacyPage() {
             6. Children&apos;s Privacy (COPPA &amp; GDPR-K)
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
-            Typing Arena accounts are intended for users who are at least 13
+            QuackType accounts are intended for users who are at least 13
             years old (or at least 16 years old where required in the EEA and
             UK). We do not knowingly collect personal data from children under
             13. If you believe a child under the applicable age limit has
