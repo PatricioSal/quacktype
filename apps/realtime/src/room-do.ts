@@ -1441,6 +1441,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     let playerId: string;
     let displayName: string;
     let isGuest: boolean;
+    let cyberDuckUnlocked = false;
 
     if (parsedHello.data.token) {
       const secret = this.env.REALTIME_JWT_SECRET?.trim();
@@ -1461,6 +1462,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       playerId = `user:${claims.sub}`;
       displayName = claims.name;
       isGuest = false;
+      cyberDuckUnlocked = claims.cyberDuckUnlocked === true;
     } else {
       const trimmedGuestId = parsedHello.data.guestId?.trim() ?? "";
       const guestName = parsedHello.data.displayName;
@@ -1479,6 +1481,12 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       isGuest = true;
     }
 
+    const sanitizedDuck = parsedHello.data.duck
+      ? parsedHello.data.duck.finish === "cyber-duck" && !cyberDuckUnlocked
+        ? { ...parsedHello.data.duck, finish: "mallard-teal" as const }
+        : parsedHello.data.duck
+      : undefined;
+
     // Re-read after async JWT verification so capacity/existence checks stay atomic.
     const state = await this.loadState();
     if (!state || state.status === "closed") {
@@ -1495,8 +1503,8 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     const existing = state.players.find((p) => p.playerId === playerId);
     if (existing) {
       this.supersedeExistingSockets(playerId, att.socketId);
-      if (parsedHello.data.duck) {
-        existing.duck = parsedHello.data.duck;
+      if (sanitizedDuck) {
+        existing.duck = sanitizedDuck;
       }
       if (existing.status === "reconnecting") {
         existing.status = "connected";
@@ -1583,7 +1591,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       placement: null,
       durationMs: null,
       finishedAt: null,
-      ...(parsedHello.data.duck ? { duck: parsedHello.data.duck } : {}),
+      ...(sanitizedDuck ? { duck: sanitizedDuck } : {}),
       joinedAt: now,
     });
 

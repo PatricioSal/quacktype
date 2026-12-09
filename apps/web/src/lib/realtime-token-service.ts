@@ -12,6 +12,7 @@ export type RealtimeJwtEnv = Readonly<Record<string, string | undefined>>;
 export interface RealtimeTokenRequestDeps {
   session: AuthenticatedUser | null;
   jwtSecret: string | null | undefined;
+  cyberDuckUnlocked?: boolean;
   nowSec?: number;
 }
 
@@ -54,6 +55,7 @@ export async function handleRealtimeTokenRequest(
       isGuest: false,
       plan: deps.session.plan,
       role: deps.session.role,
+      ...(deps.cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
     },
     jwtSecret,
     { nowSec },

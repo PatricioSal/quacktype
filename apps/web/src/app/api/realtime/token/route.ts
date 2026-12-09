@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb, hasDatabaseUrl } from "@/db";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { isCyberDuckUnlocked } from "@/lib/preferences-service";
 import {
   getRealtimeJwtSecret,
   handleRealtimeTokenRequest,
@@ -42,9 +43,14 @@ export const POST = withRouteErrorBoundary(async (request: Request) => {
     return rateLimitError;
   }
 
+  const cyberDuckUnlocked = db
+    ? await isCyberDuckUnlocked(db, session.id)
+    : false;
+
   const result = await handleRealtimeTokenRequest({
     session,
     jwtSecret: getRealtimeJwtSecret(),
+    cyberDuckUnlocked,
   });
 
   return NextResponse.json(result.body, {

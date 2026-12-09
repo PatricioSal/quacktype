@@ -103,6 +103,7 @@ export const RealtimeJwtPayloadSchema = z.object({
   isGuest: z.literal(false),
   plan: PlanSchema,
   role: UserRoleSchema,
+  cyberDuckUnlocked: z.boolean().optional(),
   iat: z.number().int().nonnegative(),
   exp: z.number().int().nonnegative(),
 });

@@ -159,6 +159,38 @@ describe("handleRealtimeTokenRequest", () => {
       role: "admin",
     });
   });
+
+  it("includes cyberDuckUnlocked: true only when entitled", async () => {
+    const entitled = await handleRealtimeTokenRequest({
+      session: ALICE,
+      jwtSecret: TEST_SECRET,
+      cyberDuckUnlocked: true,
+      nowSec: BASE_NOW_SEC,
+    });
+    expect(entitled.status).toBe(200);
+    if (entitled.status !== 200) throw new Error("Expected 200");
+    const entitledClaims = await verifyRealtimeJwt(
+      entitled.body.token,
+      TEST_SECRET,
+      { nowSec: BASE_NOW_SEC },
+    );
+    expect(entitledClaims?.cyberDuckUnlocked).toBe(true);
+
+    const locked = await handleRealtimeTokenRequest({
+      session: ALICE,
+      jwtSecret: TEST_SECRET,
+      cyberDuckUnlocked: false,
+      nowSec: BASE_NOW_SEC,
+    });
+    expect(locked.status).toBe(200);
+    if (locked.status !== 200) throw new Error("Expected 200");
+    const lockedClaims = await verifyRealtimeJwt(
+      locked.body.token,
+      TEST_SECRET,
+      { nowSec: BASE_NOW_SEC },
+    );
+    expect(lockedClaims?.cyberDuckUnlocked).toBeUndefined();
+  });
 });
 
 describe("POST /api/realtime/token route handler", () => {

@@ -1545,4 +1545,105 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
 
     await ws.closeAndWait();
   });
+
+  it("downgrades spoofed cyber-duck finish for guests and unentitled users but preserves it when cyberDuckUnlocked is true", async () => {
+    const code = await createPrivateRoom("easy");
+
+    // 1. Guest spoofing cyber-duck is downgraded to mallard-teal (accessory & trail preserved)
+    const guestWs = await connectWs(code);
+    guestWs.send({
+      type: "hello",
+      guestId: "cyber-spoof-guest",
+      displayName: "spoof_guest",
+      duck: { finish: "cyber-duck", accessory: "crown", trail: "sparks" },
+    });
+    const guestSnap = await guestWs.waitForMessage("room_snapshot");
+    const guestPlayer = guestSnap.room.players.find(
+      (p) => p.playerId === guestSnap.room.selfPlayerId,
+    );
+    expect(guestPlayer?.duck).toEqual({
+      finish: "mallard-teal",
+      accessory: "crown",
+      trail: "sparks",
+    });
+
+    // 2. Signed-in user without cyberDuckUnlocked is downgraded on initial join and reconnect
+    const lockedToken = await signRealtimeJwt(
+      {
+        sub: "usr_locked_duck",
+        name: "LockedDuck",
+        isGuest: false,
+        plan: "free",
+        role: "user",
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+    const lockedWs = await connectWs(code);
+    lockedWs.send({
+      type: "hello",
+      token: lockedToken,
+      duck: { finish: "cyber-duck", accessory: "shades", trail: "subtle-ripple" },
+    });
+    const lockedSnap = await lockedWs.waitForMessage("room_snapshot");
+    const lockedPlayer = lockedSnap.room.players.find(
+      (p) => p.playerId === lockedSnap.room.selfPlayerId,
+    );
+    expect(lockedPlayer?.duck).toEqual({
+      finish: "mallard-teal",
+      accessory: "shades",
+      trail: "subtle-ripple",
+    });
+
+    const lockedReconnectWs = await connectWs(code);
+    lockedReconnectWs.send({
+      type: "hello",
+      token: lockedToken,
+      duck: { finish: "cyber-duck", accessory: "beanie", trail: "sparks" },
+    });
+    const reconnectSnap = await lockedReconnectWs.waitForMessage("room_snapshot");
+    const reconnectedPlayer = reconnectSnap.room.players.find(
+      (p) => p.playerId === reconnectSnap.room.selfPlayerId,
+    );
+    expect(reconnectedPlayer?.duck).toEqual({
+      finish: "mallard-teal",
+      accessory: "beanie",
+      trail: "sparks",
+    });
+
+    // 3. Signed-in user with cyberDuckUnlocked: true keeps cyber-duck
+    const unlockedToken = await signRealtimeJwt(
+      {
+        sub: "usr_unlocked_duck",
+        name: "FastDuck",
+        isGuest: false,
+        plan: "free",
+        role: "user",
+        cyberDuckUnlocked: true,
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+    const unlockedWs = await connectWs(code);
+    unlockedWs.send({
+      type: "hello",
+      token: unlockedToken,
+      duck: { finish: "cyber-duck", accessory: "crown", trail: "sparks" },
+    });
+    const unlockedSnap = await unlockedWs.waitForMessage("room_snapshot");
+    const unlockedPlayer = unlockedSnap.room.players.find(
+      (p) => p.playerId === unlockedSnap.room.selfPlayerId,
+    );
+    expect(unlockedPlayer?.duck).toEqual({
+      finish: "cyber-duck",
+      accessory: "crown",
+      trail: "sparks",
+    });
+
+    await Promise.all([
+      guestWs.closeAndWait(),
+      lockedReconnectWs.closeAndWait(),
+      unlockedWs.closeAndWait(),
+    ]);
+  });
 });

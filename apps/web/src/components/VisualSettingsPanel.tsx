@@ -442,8 +442,12 @@ export function VisualSettingsPanel() {
             </div>
 
             {/* Split Obsidian Dark / Paper Light Stage (Mockup 10) */}
-            <div className="relative flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--border)]">
+            <div
+              data-testid="duck-split-preview"
+              className="relative flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--border)]"
+            >
               <div
+                data-testid="duck-split-backdrop"
                 className="absolute inset-0 grid h-full w-full grid-cols-2"
                 aria-hidden="true"
               >
@@ -495,9 +499,27 @@ export function VisualSettingsPanel() {
                       {isLocked ? (
                         <span
                           aria-label="Locked"
-                          className="absolute right-2 top-1.5 text-[11px]"
+                          className="absolute right-2 top-2 text-[var(--muted)]"
                         >
-                          🔒
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          >
+                            <rect
+                              x="4"
+                              y="11"
+                              width="16"
+                              height="10"
+                              rx="2"
+                            />
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                          </svg>
                         </span>
                       ) : null}
                       <span

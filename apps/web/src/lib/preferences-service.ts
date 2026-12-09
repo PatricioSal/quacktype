@@ -49,7 +49,7 @@ export const CYBER_DUCK_LOCKED_ERROR_BODY = {
   code: "CYBER_DUCK_LOCKED",
 } as const;
 
-async function isCyberDuckUnlocked(
+export async function isCyberDuckUnlocked(
   db: AppDatabase,
   userId: string,
 ): Promise<boolean> {

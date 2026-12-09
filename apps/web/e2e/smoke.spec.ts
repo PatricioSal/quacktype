@@ -148,8 +148,46 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await page.goto("/settings");
 
     await expect(
-      page.getByRole("heading", { name: "Settings & Layout" }),
+      page.getByRole("heading", { name: "Settings", exact: true }),
     ).toBeVisible();
+
+    // Cyber Duck is locked for guests and stays independent of theme changes.
+    const cyberDuckBtn = page.locator('[data-duck-finish-option="cyber-duck"]');
+    await expect(cyberDuckBtn).toBeDisabled();
+
+    const goldDuckBtn = page.locator('[data-duck-finish-option="classic-gold"]');
+    await goldDuckBtn.click();
+    await expect(goldDuckBtn).toHaveAttribute("aria-pressed", "true");
+
+    const headphonesBtn = page.locator(
+      '[data-duck-accessory-option="headphones"]',
+    );
+    await headphonesBtn.click();
+    await expect(headphonesBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Verify split dark/light preview backdrop fills container and accessory labels don't overflow.
+    const splitMetrics = await page.evaluate(() => {
+      const stage = document.querySelector('[data-testid="duck-split-preview"]');
+      const backdrop = document.querySelector(
+        '[data-testid="duck-split-backdrop"]',
+      );
+      const accessoryButtons = Array.from(
+        document.querySelectorAll("[data-duck-accessory-option]"),
+      );
+      const hasAccessoryOverflow = accessoryButtons.some(
+        (btn) => btn.scrollWidth > btn.clientWidth + 1,
+      );
+      return {
+        stageWidth: stage?.getBoundingClientRect().width ?? 0,
+        backdropWidth: backdrop?.getBoundingClientRect().width ?? 0,
+        hasAccessoryOverflow,
+      };
+    });
+    expect(splitMetrics.stageWidth).toBeGreaterThan(0);
+    expect(
+      Math.abs(splitMetrics.stageWidth - splitMetrics.backdropWidth),
+    ).toBeLessThanOrEqual(4);
+    expect(splitMetrics.hasAccessoryOverflow).toBe(false);
 
     // Switch theme to Nord, font to Fira Code, size to Large, caret to Underline.
     await page
@@ -180,6 +218,8 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await expect(textPreview).toContainText("Nord");
     await expect(textPreview).toContainText("underline caret");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "nord");
+    await expect(goldDuckBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(headphonesBtn).toHaveAttribute("aria-pressed", "true");
 
     // Built-in free presets work cleanly for guests.
     const presetGroup = page.getByRole("group", { name: "Built-in presets" });

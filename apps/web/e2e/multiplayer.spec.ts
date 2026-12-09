@@ -128,7 +128,7 @@ test.describe("Realtime multiplayer E2E suite", () => {
       await navA.getByRole("link", { name: "Settings" }).click();
       await expect(pageA).toHaveURL(/\/settings$/);
       await expect(
-        pageA.getByRole("heading", { name: "Settings & Layout" }),
+        pageA.getByRole("heading", { name: "Settings", exact: true }),
       ).toBeVisible();
       await expect(pageA.getByTestId("active-room-host")).toBeHidden();
 

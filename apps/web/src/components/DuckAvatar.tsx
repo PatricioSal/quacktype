@@ -132,68 +132,6 @@ export const DUCK_TRAIL_OPTIONS: readonly {
   { id: "sparks", label: "Sparks" },
 ];
 
-export interface DuckLockerPreset {
-  readonly id: string;
-  readonly label: string;
-  readonly subtitle: string;
-  readonly finish: DuckFinish;
-  readonly accessory: DuckAccessory;
-  readonly trail: DuckTrail;
-  readonly unlockWpm?: number;
-}
-
-export const DUCK_LOCKER_PRESETS: readonly DuckLockerPreset[] = [
-  {
-    id: "mallard-shades",
-    label: "Mallard Teal",
-    subtitle: "+ Shades",
-    finish: "mallard-teal",
-    accessory: "shades",
-    trail: "minimal-line",
-  },
-  {
-    id: "gold-crown",
-    label: "Classic Gold",
-    subtitle: "+ Crown",
-    finish: "classic-gold",
-    accessory: "crown",
-    trail: "sparks",
-  },
-  {
-    id: "onyx-headphones",
-    label: "Midnight Onyx",
-    subtitle: "+ Headphones",
-    finish: "midnight-onyx",
-    accessory: "headphones",
-    trail: "minimal-line",
-  },
-  {
-    id: "coral-beanie",
-    label: "Coral",
-    subtitle: "+ Beanie",
-    finish: "coral",
-    accessory: "beanie",
-    trail: "subtle-ripple",
-  },
-  {
-    id: "sakura-wizard",
-    label: "Sakura",
-    subtitle: "+ Wizard Hat",
-    finish: "sakura-pink",
-    accessory: "wizard-hat",
-    trail: "sparks",
-  },
-  {
-    id: "cyber-duck",
-    label: "Cyber Duck",
-    subtitle: "150 WPM",
-    finish: "cyber-duck",
-    accessory: "none",
-    trail: "sparks",
-    unlockWpm: 150,
-  },
-];
-
 export interface DuckAvatarProps {
   duck?: Partial<DuckCosmetics> | null;
   finish?: DuckFinish;

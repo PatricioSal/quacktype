@@ -416,8 +416,10 @@ export function TypingPrompt({
       ) : null}
 
       {!disabled && !isFocused ? (
-        <div className="mt-4 flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/80 px-3 py-1.5 text-xs text-[var(--muted)]">
-          Click the prompt to resume typing
+        <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center px-4">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--surface-alt)]/95 px-3 py-1 text-xs text-[var(--muted)] shadow-sm">
+            Click the prompt to resume typing
+          </span>
         </div>
       ) : null}
     </div>
