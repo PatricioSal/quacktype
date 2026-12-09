@@ -143,9 +143,15 @@ describe("Better Auth databaseHooks.user.create.before (PGlite + Drizzle)", () =
       "x-forwarded-for",
     ]);
     expect(auth.options.rateLimit?.enabled).toBe(true);
+    expect(auth.options.rateLimit?.customRules).toMatchObject({
+      "/sign-in/email": { window: 900, max: 10 },
+      "/sign-up/email": { window: 900, max: 10 },
+      "/change-password": { window: 900, max: 10 },
+      "/change-email": { window: 900, max: 10 },
+    });
 
-    // Better Auth's built-in /sign-in rule allows 3 requests per 10s window per IP.
-    for (let i = 0; i < 3; i++) {
+    // Strict credential endpoint rule allows 10 requests per 15-minute (900s) window per IP.
+    for (let i = 0; i < 10; i++) {
       const res = await auth.handler(
         new Request("http://localhost:3000/api/auth/sign-in/email", {
           method: "POST",
@@ -176,6 +182,7 @@ describe("Better Auth databaseHooks.user.create.before (PGlite + Drizzle)", () =
       }),
     );
     expect(blockedRes.status).toBe(429);
+    expect(Number(blockedRes.headers.get("X-Retry-After"))).toBeGreaterThan(60);
 
     const rows = await db.select().from(rateLimits);
     expect(rows.some((r) => r.key.startsWith("203.0.113.55|"))).toBe(true);

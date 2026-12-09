@@ -19,6 +19,7 @@ import {
   PreferencesResponseSchema,
   VisualSettingsSchema,
   hasProAccess,
+  matchesBuiltInPreset,
   type GuestIdentity,
   type LayoutConfig,
   type Plan,
@@ -58,20 +59,6 @@ const SSR_SAFE_GUEST: GuestIdentity = {
 };
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
-
-function isBuiltInFreeLayout(candidate: LayoutConfig): boolean {
-  if (candidate.presetId !== "minimal" && candidate.presetId !== "arena") {
-    return false;
-  }
-  const preset = BUILT_IN_LAYOUT_PRESETS[candidate.presetId];
-  return (
-    candidate.raceTrackPosition === preset.raceTrackPosition &&
-    candidate.typingBoxWidth === preset.typingBoxWidth &&
-    candidate.sparklinePosition === preset.sparklinePosition &&
-    candidate.rivalDisplay === preset.rivalDisplay &&
-    candidate.hudDensity === preset.hudDensity
-  );
-}
 
 /**
  * Provides hydration-safe persisted visual, layout, and identity preferences.
@@ -242,20 +229,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const runQueuedPuts = useCallback(
     async (expectedUserId: string, gen: number): Promise<void> => {
-      try {
-        while (
-          pendingPutPayloadRef.current !== null &&
-          userIdRef.current === expectedUserId &&
-          putGenerationRef.current === gen
-        ) {
-          const nextPayload = pendingPutPayloadRef.current;
-          pendingPutPayloadRef.current = null;
-          await sendPutRequest(nextPayload, expectedUserId, gen);
-        }
-      } finally {
-        if (putGenerationRef.current === gen) {
-          inFlightPutRef.current = null;
-        }
+      while (
+        pendingPutPayloadRef.current !== null &&
+        userIdRef.current === expectedUserId &&
+        putGenerationRef.current === gen
+      ) {
+        const nextPayload = pendingPutPayloadRef.current;
+        pendingPutPayloadRef.current = null;
+        await sendPutRequest(nextPayload, expectedUserId, gen);
       }
     },
     [sendPutRequest],
@@ -278,7 +259,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       }
 
       pendingPutPayloadRef.current = payload;
-      inFlightPutRef.current = runQueuedPuts(activeUserId, gen);
+      const queuedRun = runQueuedPuts(activeUserId, gen).finally(() => {
+        if (inFlightPutRef.current === queuedRun) {
+          inFlightPutRef.current = null;
+        }
+      });
+      inFlightPutRef.current = queuedRun;
     },
     [runQueuedPuts],
   );
@@ -355,7 +341,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       const startGen = putGenerationRef.current;
 
       // Discard any older queued preset layout now superseded by this explicit save,
-      // and wait for any in-flight PUT so at most one PUT is ever active at once.
+      // and serialize behind a chained promise mutex so concurrent saves never overlap.
       if (pendingPutPayloadRef.current?.activeLayout !== undefined) {
         const { activeLayout: _superseded, ...rest } =
           pendingPutPayloadRef.current;
@@ -363,28 +349,29 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           Object.keys(rest).length > 0 ? rest : null;
       }
 
-      while (inFlightPutRef.current !== null) {
-        await inFlightPutRef.current;
-      }
-
-      if (
-        putGenerationRef.current !== startGen ||
-        userIdRef.current !== activeUserId ||
-        !canCustomizeLayoutRef.current
-      ) {
-        return {
-          ok: false,
-          error: "Pro membership required to save custom layouts.",
-        };
-      }
-
-      const gen = putGenerationRef.current;
+      const previousPut = inFlightPutRef.current;
       let result: { ok: boolean; error?: string } = {
         ok: false,
         error: "Could not save custom layout.",
       };
 
       const saveTask = (async () => {
+        if (previousPut !== null) {
+          await previousPut.catch(() => undefined);
+        }
+
+        if (
+          putGenerationRef.current !== startGen ||
+          userIdRef.current !== activeUserId ||
+          !canCustomizeLayoutRef.current
+        ) {
+          result = {
+            ok: false,
+            error: "Pro membership required to save custom layouts.",
+          };
+          return;
+        }
+
         try {
           const response = await fetch("/api/preferences", {
             method: "PUT",
@@ -406,10 +393,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
             return;
           }
 
-          mutationVersionRef.current += 1;
-          layoutRef.current = normalized;
-          setLayout(normalized);
-          saveLayoutConfig(normalized);
+          if (
+            pendingPutPayloadRef.current?.activeLayout === undefined &&
+            putGenerationRef.current === startGen
+          ) {
+            mutationVersionRef.current += 1;
+            layoutRef.current = normalized;
+            setLayout(normalized);
+            saveLayoutConfig(normalized);
+          }
 
           result = { ok: true };
         } catch {
@@ -420,11 +412,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         }
       })();
 
-      const chained = saveTask.finally(async () => {
-        if (putGenerationRef.current === gen) {
-          await runQueuedPuts(activeUserId, gen);
-        }
-      });
+      const chained = saveTask
+        .then(async () => {
+          if (putGenerationRef.current === startGen) {
+            await runQueuedPuts(activeUserId, startGen);
+          }
+        })
+        .finally(() => {
+          if (inFlightPutRef.current === chained) {
+            inFlightPutRef.current = null;
+          }
+        });
       inFlightPutRef.current = chained;
       await saveTask;
 
@@ -446,7 +444,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   // Guard against tampered or stale localStorage custom layouts when not entitled to Pro.
   const activeLayout =
-    canCustomizeLayout || isBuiltInFreeLayout(layout)
+    canCustomizeLayout || matchesBuiltInPreset(layout)
       ? layout
       : DEFAULT_LAYOUT_CONFIG;
 

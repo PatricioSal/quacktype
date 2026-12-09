@@ -213,6 +213,12 @@ export function createAuthInstance(
     rateLimit: {
       enabled: true,
       customStorage: createBetterAuthRateLimitStorage(db),
+      customRules: {
+        "/sign-in/email": { window: 900, max: 10 },
+        "/sign-up/email": { window: 900, max: 10 },
+        "/change-password": { window: 900, max: 10 },
+        "/change-email": { window: 900, max: 10 },
+      },
     },
     databaseHooks: {
       user: {

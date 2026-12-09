@@ -122,8 +122,11 @@ async function checkRateLimit(
   limiter: RateLimit,
   request: Request,
   corsHeaders: Record<string, string>,
+  keyPrefix = "",
 ): Promise<Response | null> {
-  const outcome = await limiter.limit({ key: getClientIp(request) });
+  const outcome = await limiter.limit({
+    key: `${keyPrefix}${getClientIp(request)}`,
+  });
   if (outcome.success) {
     return null;
   }
@@ -276,6 +279,16 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/public/rooms") {
+        const limited = await checkRateLimit(
+          env.WS_CONNECT_LIMITER,
+          request,
+          corsHeaders,
+          "public-rooms:",
+        );
+        if (limited) {
+          return limited;
+        }
+
         const lobbyStub = getLobbyDirectoryStub(env);
         const response = await lobbyStub.fetch(
           "https://lobby.internal/internal/rooms",

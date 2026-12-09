@@ -1784,4 +1784,39 @@ describe("LobbyDirectoryDO seat holds & safe eviction hardening", () => {
     expect(recovered.created).toBe(true);
     expect(LOBBY_DIRECTORY_ID).toBe("global");
   }, 15_000);
+
+  it("refuses start_pacer_match with INVALID_STATE and leaves room public when an active quick-match seat hold exists", async () => {
+    const firstMatch = await quickMatch("easy");
+    const roomCode = firstMatch.roomCode;
+    const playerA = await joinAsGuest(roomCode, "hold-race-a", "HoldPlayerA");
+    expect(playerA.snapshot.visibility).toBe("public");
+    expect(playerA.snapshot.status).toBe("waiting");
+
+    // Player B receives a quick-match seat hold for this public room before opening WS.
+    const secondMatch = await quickMatch("easy");
+    expect(secondMatch.status).toBe(200);
+    expect(secondMatch.roomCode).toBe(roomCode);
+
+    // Player A tries to start a solo Pacer Bot match while Player B's hold is active.
+    playerA.client.send({ type: "start_pacer_match", targetWpm: 80 });
+    const err = await playerA.client.waitForMessage("error");
+    expect(err.code).toBe("INVALID_STATE");
+    expect(err.message).toMatch(/wait a moment/i);
+
+    // Room stays listed in public directory and remains public/waiting for Player B.
+    const openRooms = await listPublicRooms();
+    expect(openRooms.rooms.some((r) => r.roomCode === roomCode)).toBe(true);
+
+    // Player B joins cleanly and auto-starts the 2-player public countdown.
+    const playerB = await joinAsGuest(roomCode, "hold-race-b", "HoldPlayerB");
+    expect(playerB.snapshot.visibility).toBe("public");
+    expect(playerB.snapshot.status).toBe("countdown");
+    expect(playerB.snapshot.players).toHaveLength(2);
+    expect(
+      playerB.snapshot.players.some((p) => p.playerId === "bot:pacer"),
+    ).toBe(false);
+
+    const aCountdown = await playerA.client.waitForMessage("countdown");
+    expect(aCountdown.secondsRemaining).toBeGreaterThan(0);
+  });
 });

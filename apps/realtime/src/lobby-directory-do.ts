@@ -247,7 +247,11 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
     return this.countRows();
   }
 
-  private removeRoomInternal(roomCode: string, now = Date.now()): boolean {
+  private removeRoomInternal(
+    roomCode: string,
+    now = Date.now(),
+    requireNoActiveHolds = false,
+  ): { deleted: boolean; activeHold: boolean } {
     this.purgeExpiredHolds(now);
     const normalized = normalizeRoomCode(roomCode);
     const existing = this.ctx.storage.sql
@@ -257,7 +261,19 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
       )
       .toArray();
     if (existing.length === 0) {
-      return false;
+      return { deleted: false, activeHold: false };
+    }
+    if (requireNoActiveHolds) {
+      const hold = this.ctx.storage.sql
+        .exec<{ hold_id: string }>(
+          "SELECT hold_id FROM seat_holds WHERE room_code = ? AND expires_at > ? LIMIT 1",
+          normalized,
+          now,
+        )
+        .toArray();
+      if (hold.length > 0) {
+        return { deleted: false, activeHold: true };
+      }
     }
     this.ctx.storage.sql.exec(
       "DELETE FROM seat_holds WHERE room_code = ?",
@@ -267,7 +283,7 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
       "DELETE FROM public_rooms WHERE room_code = ?",
       normalized,
     );
-    return true;
+    return { deleted: true, activeHold: false };
   }
 
   private listOpenRoomsInternal(now = Date.now()): PublicRoomSummary[] {
@@ -302,7 +318,7 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
   }
 
   async removeRoom(roomCode: string): Promise<boolean> {
-    return this.enqueue(async () => this.removeRoomInternal(roomCode));
+    return this.enqueue(async () => this.removeRoomInternal(roomCode).deleted);
   }
 
   async listOpenRooms(): Promise<PublicRoomSummary[]> {
@@ -528,8 +544,26 @@ export class LobbyDirectoryDO extends DurableObject<RealtimeEnv> {
       } catch {
         return Response.json({ error: "INVALID_ROOM_CODE" }, { status: 400 });
       }
-      const deleted = await this.removeRoom(decoded);
-      return Response.json({ ok: true, deleted }, { status: 200 });
+      const requireNoActiveHolds =
+        url.searchParams.get("requireNoActiveHolds") === "1";
+      const result = await this.enqueue(async () =>
+        this.removeRoomInternal(decoded, Date.now(), requireNoActiveHolds),
+      );
+      if (result.activeHold) {
+        return Response.json(
+          {
+            error: "ACTIVE_SEAT_HOLD",
+            code: "ACTIVE_SEAT_HOLD",
+            message:
+              "Cannot delist public room while an active quick-match seat hold exists",
+          },
+          { status: 409 },
+        );
+      }
+      return Response.json(
+        { ok: true, deleted: result.deleted },
+        { status: 200 },
+      );
     }
 
     if (request.method === "GET" && url.pathname === "/internal/stats") {

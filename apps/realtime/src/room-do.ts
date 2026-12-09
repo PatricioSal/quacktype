@@ -4,6 +4,7 @@ import {
   ClientWsMessageSchema,
   DifficultySchema,
   InternalSettlementRequestSchema,
+  MAX_PLAUSIBLE_WPM_TENTHS,
   MAX_PLAYERS,
   RoomCodeSchema,
   RoomVisibilitySchema,
@@ -46,6 +47,7 @@ const IN_FLIGHT_SETTLEMENT_RECOVERY_BUFFER_MS = 2_000;
 const PROGRESS_PERSIST_INTERVAL_MS = 2_000;
 const MAX_PENDING_UNAUTHENTICATED_SOCKETS = 8;
 const MAX_WS_CLOSE_REASON_BYTES = 123;
+const MIN_REALTIME_SECRET_LENGTH = 32;
 export const HELLO_TIMEOUT_MS = DEFAULT_HELLO_TIMEOUT_MS;
 const PUBLIC_PODIUM_CLOSED_REASON =
   "Not enough players remaining for another match. Re-queue via Quick Match or start a solo Pacer Bot sprint.";
@@ -311,6 +313,32 @@ function getNextAlarmTimestamp(
   return Math.min(...candidates);
 }
 
+function assignPlacements(players: RoomPlayerRecord[]): void {
+  const finishers = players
+    .filter(
+      (p) =>
+        (p.role === "racer" || p.role === "bot") && p.status === "finished",
+    )
+    .slice()
+    .sort((a, b) => {
+      const aPlausible = a.wpmTenths <= MAX_PLAUSIBLE_WPM_TENTHS ? 0 : 1;
+      const bPlausible = b.wpmTenths <= MAX_PLAUSIBLE_WPM_TENTHS ? 0 : 1;
+      if (aPlausible !== bPlausible) {
+        return aPlausible - bPlausible;
+      }
+      const aFin = a.finishedAt ?? Number.MAX_SAFE_INTEGER;
+      const bFin = b.finishedAt ?? Number.MAX_SAFE_INTEGER;
+      if (aFin !== bFin) {
+        return aFin - bFin;
+      }
+      return a.joinedAt - b.joinedAt;
+    });
+
+  finishers.forEach((p, idx) => {
+    p.placement = idx + 1;
+  });
+}
+
 function buildSortedResults(
   players: readonly RoomPlayerRecord[],
 ): RoomPlayerState[] {
@@ -471,30 +499,39 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     }
   }
 
-  private async removeFromLobbyDirectory(roomCode: string): Promise<boolean> {
+  private async removeFromLobbyDirectory(
+    roomCode: string,
+    options?: { requireNoActiveHolds?: boolean },
+  ): Promise<{ ok: boolean; activeHold: boolean }> {
     const stub = getLobbyDirectoryStub(this.env);
     try {
-      const res = await stub.fetch(
+      const url = new URL(
         `https://lobby.internal/internal/rooms/${encodeURIComponent(roomCode)}`,
-        { method: "DELETE" },
       );
+      if (options?.requireNoActiveHolds) {
+        url.searchParams.set("requireNoActiveHolds", "1");
+      }
+      const res = await stub.fetch(url.toString(), { method: "DELETE" });
       await res.body?.cancel().catch(() => undefined);
+      if (res.status === 409) {
+        return { ok: false, activeHold: true };
+      }
       if (!res.ok) {
         console.error(
           "[RoomDO] Failed to delist room from LobbyDirectoryDO:",
           roomCode,
           res.status,
         );
-        return false;
+        return { ok: false, activeHold: false };
       }
-      return true;
+      return { ok: true, activeHold: false };
     } catch (err) {
       console.error(
         "[RoomDO] Error delisting room from LobbyDirectoryDO:",
         roomCode,
         err,
       );
-      return false;
+      return { ok: false, activeHold: false };
     }
   }
 
@@ -892,7 +929,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
     const timers = getRoomTimers(this.env);
     const baseUrl = this.resolveSettlementBaseUrl(true);
     const secret = this.env.INTERNAL_SETTLEMENT_SECRET?.trim();
-    if (!baseUrl || !secret) {
+    if (!baseUrl || !secret || secret.length < MIN_REALTIME_SECRET_LENGTH) {
       this.trackSettlementPromise(
         matchId,
         this.finishSettlementOutcome(matchId, "drop", attemptNow, timers),
@@ -957,7 +994,12 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
   ): PendingSettlementState | null {
     const baseUrl = this.resolveSettlementBaseUrl(true);
     const secret = this.env.INTERNAL_SETTLEMENT_SECRET?.trim();
-    if (!baseUrl || !secret || !state.matchId) {
+    if (
+      !baseUrl ||
+      !secret ||
+      secret.length < MIN_REALTIME_SECRET_LENGTH ||
+      !state.matchId
+    ) {
       return null;
     }
 
@@ -1042,6 +1084,7 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
       this.transferPrivateHost(state);
     }
 
+    assignPlacements(state.players);
     const newSettlement = this.enqueueSettlement(state, now);
 
     if (state.visibility === "public") {
@@ -1399,9 +1442,10 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
 
     if (parsedHello.data.token) {
       const secret = this.env.REALTIME_JWT_SECRET?.trim();
-      const claims = secret
-        ? await verifyRealtimeJwt(parsedHello.data.token, secret)
-        : null;
+      const claims =
+        secret && secret.length >= MIN_REALTIME_SECRET_LENGTH
+          ? await verifyRealtimeJwt(parsedHello.data.token, secret)
+          : null;
       if (!claims) {
         this.rejectSocket(
           ws,
@@ -1793,13 +1837,16 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
 
         // CRITICAL: deregister from LobbyDirectoryDO BEFORE converting to private session.
         if (state.visibility === "public") {
-          const delisted = await this.removeFromLobbyDirectory(state.roomCode);
-          if (!delisted) {
+          const delist = await this.removeFromLobbyDirectory(state.roomCode, {
+            requireNoActiveHolds: true,
+          });
+          if (!delist.ok) {
             sendJson(ws, {
               type: "error",
               code: "INVALID_STATE",
-              message:
-                "Failed to delist public room before starting Pacer Bot match",
+              message: delist.activeHold
+                ? "Another player is joining this room — please wait a moment for them to connect."
+                : "Failed to delist public room before starting Pacer Bot match",
             });
             return;
           }
@@ -1941,19 +1988,16 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
           elapsedMs: durationMs,
         });
 
-        const placement =
-          state.players.filter((p) => p.placement !== null).length + 1;
-
         player.status = "finished";
         player.completedWords = prompt.words.length;
         player.charIndex = prompt.text.length;
         player.wpmTenths = metrics.wpmTenths;
         player.grossWpmTenths = metrics.grossWpmTenths;
         player.accuracyBps = metrics.accuracyBps;
-        player.placement = placement;
         player.durationMs = durationMs;
         player.finishedAt = now;
         player.telemetrySummary = msg.telemetrySummary ?? null;
+        assignPlacements(state.players);
 
         this.broadcastMessage({
           type: "player_finished",
@@ -2159,13 +2203,11 @@ export class RoomDO extends DurableObject<RealtimeEnv> {
             MIN_RACE_DURATION_MS,
             effectiveNow - state.raceStartedAt,
           );
-          const placement =
-            state.players.filter((p) => p.placement !== null).length + 1;
           bot.status = "finished";
-          bot.placement = placement;
           bot.durationMs = durationMs;
           bot.finishedAt = effectiveNow;
           state.pacerNextTickAt = null;
+          assignPlacements(state.players);
 
           this.broadcastMessage({
             type: "player_finished",

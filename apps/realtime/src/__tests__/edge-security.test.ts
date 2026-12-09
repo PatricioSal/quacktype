@@ -250,6 +250,67 @@ describe("Realtime edge security & rate limits", () => {
     expect(await overWs.json()).toMatchObject({ code: "RATE_LIMITED" });
   }, 15_000);
 
+  it("returns 429 RATE_LIMITED on GET /public/rooms after 60 requests from same IP without affecting WS or other IPs", async () => {
+    const roomsIp = "203.0.113.101";
+    const otherIp = "203.0.113.102";
+
+    for (let i = 0; i < 60; i += 1) {
+      const res = await SELF.fetch("https://realtime.test/public/rooms", {
+        headers: {
+          Origin: TEST_ORIGIN,
+          "CF-Connecting-IP": roomsIp,
+        },
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const limitedRes = await SELF.fetch("https://realtime.test/public/rooms", {
+      headers: {
+        Origin: TEST_ORIGIN,
+        "CF-Connecting-IP": roomsIp,
+      },
+    });
+    expect(limitedRes.status).toBe(429);
+    expect(await limitedRes.json()).toMatchObject({ code: "RATE_LIMITED" });
+    expect(limitedRes.headers.get("Access-Control-Allow-Origin")).toBe(
+      TEST_ORIGIN,
+    );
+
+    const otherRes = await SELF.fetch("https://realtime.test/public/rooms", {
+      headers: {
+        "CF-Connecting-IP": otherIp,
+      },
+    });
+    expect(otherRes.status).toBe(200);
+
+    // Distinct `public-rooms:` key does not exhaust the WS upgrade bucket on the same IP
+    const createRes = await SELF.fetch("https://realtime.test/rooms", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: TEST_ORIGIN,
+        "CF-Connecting-IP": otherIp,
+      },
+      body: JSON.stringify({ difficulty: "easy" }),
+    });
+    expect(createRes.status).toBe(201);
+    const { roomCode } = (await createRes.json()) as { roomCode: string };
+
+    const wsRes = await SELF.fetch(
+      `https://realtime.test/rooms/${roomCode}/ws`,
+      {
+        headers: {
+          Upgrade: "websocket",
+          Origin: TEST_ORIGIN,
+          "CF-Connecting-IP": roomsIp,
+        },
+      },
+    );
+    expect(wsRes.status).toBe(101);
+    wsRes.webSocket?.accept();
+    wsRes.webSocket?.close(1000, "public-rooms isolation cleanup");
+  }, 15_000);
+
   it("fetch error boundary returns JSON 500", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 

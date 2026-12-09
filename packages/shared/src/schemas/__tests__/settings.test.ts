@@ -17,6 +17,7 @@ import {
   UserRoleSchema,
   VisualSettingsSchema,
   hasProAccess,
+  matchesBuiltInPreset,
 } from "../settings";
 
 describe("Theme registry and schemas", () => {
@@ -119,6 +120,23 @@ describe("LayoutConfigSchema and presets", () => {
   it("omits deferred CustomLayoutPresetSchema and CustomPresetsArraySchema", () => {
     expect("CustomLayoutPresetSchema" in SettingsExports).toBe(false);
     expect("CustomPresetsArraySchema" in SettingsExports).toBe(false);
+  });
+
+  it("matchesBuiltInPreset accepts exact minimal/arena presets and rejects custom or modified fields", () => {
+    expect(matchesBuiltInPreset(BUILT_IN_LAYOUT_PRESETS.minimal)).toBe(true);
+    expect(matchesBuiltInPreset(BUILT_IN_LAYOUT_PRESETS.arena)).toBe(true);
+    expect(
+      matchesBuiltInPreset({
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        presetId: "custom",
+      }),
+    ).toBe(false);
+    expect(
+      matchesBuiltInPreset({
+        ...BUILT_IN_LAYOUT_PRESETS.minimal,
+        typingBoxWidth: "narrow",
+      }),
+    ).toBe(false);
   });
 });
 

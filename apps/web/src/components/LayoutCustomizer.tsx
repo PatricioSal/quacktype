@@ -394,7 +394,7 @@ export function LayoutCustomizer() {
         : "Free Plan";
 
   const handleSaveCustomLayout = async () => {
-    if (!canCustomizeLayout) {
+    if (!canCustomizeLayout || isSavingCustomLayout) {
       return;
     }
 
@@ -428,6 +428,9 @@ export function LayoutCustomizer() {
   };
 
   const handleSelectFreePreset = (presetId: "minimal" | "arena") => {
+    if (isSavingCustomLayout) {
+      return;
+    }
     setSaveStatus(null);
     setDraftLayout(null);
     selectFreePreset(presetId);
@@ -533,9 +536,10 @@ export function LayoutCustomizer() {
               <button
                 key={preset.id}
                 type="button"
+                disabled={isSavingCustomLayout}
                 aria-pressed={isSelected}
                 onClick={() => handleSelectFreePreset(preset.id)}
-                className={`flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                className={`flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60 ${
                   isSelected
                     ? "border-[var(--accent)] bg-[var(--surface-alt)]"
                     : "border-[var(--border)] bg-[var(--bg)]/60 hover:border-[var(--accent)]/50"

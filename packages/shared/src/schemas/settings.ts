@@ -157,6 +157,26 @@ export const BUILT_IN_LAYOUT_PRESETS: Record<"minimal" | "arena", LayoutConfig> 
 export const DEFAULT_LAYOUT_CONFIG: LayoutConfig =
   BUILT_IN_LAYOUT_PRESETS.minimal;
 
+/**
+ * Verifies that a layout configuration exactly matches one of the two
+ * built-in free presets (`minimal` or `arena`), preventing free users from
+ * smuggling custom field values under a built-in `presetId`.
+ */
+export function matchesBuiltInPreset(layout: LayoutConfig): boolean {
+  if (layout.presetId !== "minimal" && layout.presetId !== "arena") {
+    return false;
+  }
+  const builtIn = BUILT_IN_LAYOUT_PRESETS[layout.presetId];
+  return (
+    layout.presetId === builtIn.presetId &&
+    layout.raceTrackPosition === builtIn.raceTrackPosition &&
+    layout.typingBoxWidth === builtIn.typingBoxWidth &&
+    layout.sparklinePosition === builtIn.sparklinePosition &&
+    layout.rivalDisplay === builtIn.rivalDisplay &&
+    layout.hudDensity === builtIn.hudDensity
+  );
+}
+
 export const DisplayNameSchema = z
   .string()
   .trim()

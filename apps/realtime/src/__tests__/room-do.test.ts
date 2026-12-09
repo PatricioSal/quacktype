@@ -1,6 +1,8 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import {
   CreateRoomResponseSchema,
+  InternalSettlementRequestSchema,
+  MAX_PLAUSIBLE_WPM_TENTHS,
   MAX_PLAYERS,
   RoomCodeSchema,
   WS_CLOSE_CODES,
@@ -1366,5 +1368,151 @@ describe("apps/realtime HTTP routes & RoomDO 4-player state machine", () => {
       await doInst.webSocketClose(makeMockWs(), 3005, "Custom close");
       expect(closedCalls[2]).toEqual({ code: 3005, reason: "Custom close" });
     });
+  });
+
+  it("ranks plausible finishers ahead of implausible finishers (>2600 WPM) in race_finished and settlement", async () => {
+    const capturedSettlements: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      capturedSettlements.push(String(init?.body ?? ""));
+      return new Response(
+        JSON.stringify({ matchId: "m", settledCount: 2, results: [] }),
+        { status: 200 },
+      );
+    });
+
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+
+    const tokenA = await signRealtimeJwt(
+      {
+        sub: "usr_implausible_a",
+        name: "ImplausibleA",
+        isGuest: false,
+        plan: "free",
+        role: "user",
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+    const tokenB = await signRealtimeJwt(
+      {
+        sub: "usr_plausible_b",
+        name: "PlausibleB",
+        isGuest: false,
+        plan: "free",
+        role: "user",
+      },
+      env.REALTIME_JWT_SECRET!,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+
+    const wsA = await connectWs(code);
+    wsA.send({ type: "hello", token: tokenA });
+    const snapA = await wsA.waitForMessage("room_snapshot");
+
+    const wsB = await connectWs(code);
+    wsB.send({ type: "hello", token: tokenB });
+    const snapB = await wsB.waitForMessage("room_snapshot");
+
+    wsA.send({ type: "start_match" });
+    await wsA.waitForMessage("countdown");
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const started = await wsA.waitForMessage("race_started");
+    await wsB.waitForMessage("race_started");
+    const prompt = generatePrompt(started.difficulty, started.promptSeed);
+
+    // Player A finishes immediately in 500ms -> implausible WPM (> 2600 tenths)
+    wsA.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+    const aFinished = await wsB.waitForMessage(
+      "player_finished",
+      (m) => m.playerId === snapA.room.selfPlayerId,
+    );
+    expect(aFinished.wpmTenths).toBeGreaterThan(MAX_PLAUSIBLE_WPM_TENTHS);
+
+    // Move raceStartedAt back 20 seconds so Player B finishes with a plausible WPM (<= 2600 tenths)
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as {
+        roomState: { raceStartedAt: number | null } | null;
+      };
+      doAny.roomState!.raceStartedAt = Date.now() - 20_000;
+    });
+
+    wsB.send({
+      type: "finish",
+      correctChars: prompt.text.length,
+      totalTypedChars: prompt.text.length,
+      correctKeystrokes: prompt.text.length,
+      totalKeystrokes: prompt.text.length,
+    });
+
+    const raceFinished = await wsB.waitForMessage("race_finished");
+    const bResult = raceFinished.results.find(
+      (r) => r.playerId === snapB.room.selfPlayerId,
+    );
+    const aResult = raceFinished.results.find(
+      (r) => r.playerId === snapA.room.selfPlayerId,
+    );
+    expect(bResult?.wpmTenths).toBeLessThanOrEqual(MAX_PLAUSIBLE_WPM_TENTHS);
+    expect(bResult?.placement).toBe(1);
+    expect(aResult?.placement).toBe(2);
+    expect(raceFinished.results.map((r) => [r.playerId, r.placement])).toEqual([
+      [snapB.room.selfPlayerId, 1],
+      [snapA.room.selfPlayerId, 2],
+    ]);
+
+    await runInDurableObject(stub, async (instance) => {
+      await (
+        instance as unknown as { waitForPendingSettlements: () => Promise<void> }
+      ).waitForPendingSettlements();
+    });
+    expect(capturedSettlements).toHaveLength(1);
+    const settlementPayload = InternalSettlementRequestSchema.parse(
+      JSON.parse(capturedSettlements[0]!),
+    );
+    expect(
+      settlementPayload.results.find((r) => r.userId === "usr_plausible_b")
+        ?.placement,
+    ).toBe(1);
+    expect(
+      settlementPayload.results.find((r) => r.userId === "usr_implausible_a")
+        ?.placement,
+    ).toBe(2);
+  });
+
+  it("rejects JWT authentication when REALTIME_JWT_SECRET is shorter than 32 characters", async () => {
+    const code = await createPrivateRoom("easy");
+    const stub = getRoomStub(code);
+    const weakSecret = "short-realtime-secret-31-chars!";
+    expect(weakSecret.length).toBe(31);
+
+    await runInDurableObject(stub, (instance) => {
+      const doAny = instance as unknown as { env: RealtimeEnv };
+      doAny.env = { ...doAny.env, REALTIME_JWT_SECRET: weakSecret };
+    });
+
+    const token = await signRealtimeJwt(
+      {
+        sub: "usr_weak_jwt",
+        name: "WeakJwt",
+        isGuest: false,
+        plan: "free",
+        role: "user",
+      },
+      weakSecret,
+      { nowSec: Math.floor(Date.now() / 1000), ttlSec: 600 },
+    );
+
+    const ws = await connectWs(code);
+    ws.send({ type: "hello", token });
+    const err = await ws.waitForMessage("error");
+    expect(err.code).toBe("UNAUTHORIZED");
+    const closeInfo = await ws.waitForClose();
+    expect(closeInfo.code).toBe(WS_CLOSE_CODES.UNAUTHORIZED);
   });
 });
