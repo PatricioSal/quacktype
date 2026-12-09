@@ -755,5 +755,14 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
       accessory: "crown",
       trail: "sparks",
     });
+
+    // Cyber Duck requires 150 WPM ranked PB and must be disabled for guests/unqualified users
+    const cyberBtn = within(finishGroup).getByRole("button", {
+      name: /cyber duck/i,
+    });
+    expect(cyberBtn).toBeDisabled();
+    expect(cyberBtn).toHaveTextContent(/150 wpm/i);
+    fireEvent.click(cyberBtn);
+    expect(previewDuck).toHaveAttribute("data-duck-finish", "classic-gold");
   });
 });

@@ -675,6 +675,7 @@ describe("MultiplayerRoom", () => {
         plan: "pro",
         role: "user",
         canCustomizeLayout: true,
+        cyberDuckUnlocked: false,
       });
 
     const seed = 3333;
@@ -773,6 +774,7 @@ describe("MultiplayerRoom", () => {
       plan: "pro",
       role: "user",
       canCustomizeLayout: true,
+      cyberDuckUnlocked: false,
     });
 
     rerender(
@@ -1036,6 +1038,7 @@ describe("MultiplayerRoom", () => {
       plan: "free",
       role: "user",
       canCustomizeLayout: false,
+      cyberDuckUnlocked: false,
     });
 
     const seed = 10101;
@@ -1213,6 +1216,7 @@ describe("MultiplayerRoom", () => {
       plan: "pro",
       role: "user",
       canCustomizeLayout: true,
+      cyberDuckUnlocked: false,
     });
 
     const seed = 20202;
@@ -1529,6 +1533,7 @@ describe("MultiplayerRoom", () => {
       plan: "free",
       role: "user",
       canCustomizeLayout: false,
+      cyberDuckUnlocked: false,
     });
 
     const sockets: MockWebSocket[] = [];

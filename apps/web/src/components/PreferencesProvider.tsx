@@ -51,6 +51,7 @@ export interface PreferencesContextValue {
   plan: Plan;
   role: UserRole;
   canCustomizeLayout: boolean;
+  cyberDuckUnlocked: boolean;
 }
 
 const SSR_SAFE_GUEST: GuestIdentity = {
@@ -75,6 +76,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [layout, setLayout] = useState<LayoutConfig>(DEFAULT_LAYOUT_CONFIG);
   const [serverPlan, setServerPlan] = useState<Plan | null>(null);
   const [serverRole, setServerRole] = useState<UserRole | null>(null);
+  const [cyberDuckUnlocked, setCyberDuckUnlocked] = useState<boolean>(false);
 
   const guestRef = useRef<GuestIdentity>(guest);
   const visualRef = useRef<VisualSettings>(visual);
@@ -94,6 +96,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const canCustomizeLayout = hasProAccess({ plan, role });
   const canCustomizeLayoutRef = useRef<boolean>(canCustomizeLayout);
   canCustomizeLayoutRef.current = canCustomizeLayout;
+  const cyberDuckUnlockedRef = useRef<boolean>(cyberDuckUnlocked);
+  cyberDuckUnlockedRef.current = cyberDuckUnlocked;
 
   useEffect(() => {
     const hydratedGuest = loadGuestIdentity();
@@ -119,6 +123,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
     setServerPlan(null);
     setServerRole(null);
+    setCyberDuckUnlocked(false);
     setAccountDisplayName(null);
 
     if (!userId) {
@@ -154,9 +159,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Plan and role are strictly server-authoritative and cannot be mutated locally.
+        // Plan, role, and Cyber Duck unlock are strictly server-authoritative.
         setServerPlan(parsed.data.plan);
         setServerRole(parsed.data.role);
+        setCyberDuckUnlocked(Boolean(parsed.data.cyberDuckUnlocked));
 
         if (mutationVersionRef.current !== fetchStartVersion) {
           return;
@@ -292,6 +298,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const updateVisual = useCallback(
     (patch: Partial<VisualSettings>) => {
+      if (
+        patch.duck?.finish === "cyber-duck" &&
+        !cyberDuckUnlockedRef.current
+      ) {
+        return;
+      }
       const next = VisualSettingsSchema.parse({
         ...visualRef.current,
         ...patch,
@@ -445,7 +457,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [user, guest, accountDisplayName],
   );
 
-  // Guard against tampered or stale localStorage custom layouts when not entitled to Pro.
+  // Guard against tampered or stale localStorage custom layouts or locked Cyber Duck.
+  const effectiveVisual =
+    !cyberDuckUnlocked && visual.duck?.finish === "cyber-duck"
+      ? { ...visual, duck: { ...visual.duck, finish: "mallard-teal" as const } }
+      : visual;
+
   const activeLayout =
     canCustomizeLayout || matchesBuiltInPreset(layout)
       ? layout
@@ -455,7 +472,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     () => ({
       guest: effectiveGuest,
       updateGuestName,
-      visual,
+      visual: effectiveVisual,
       updateVisual,
       activeLayout,
       selectFreePreset,
@@ -463,11 +480,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       plan,
       role,
       canCustomizeLayout,
+      cyberDuckUnlocked,
     }),
     [
       effectiveGuest,
       updateGuestName,
-      visual,
+      effectiveVisual,
       updateVisual,
       activeLayout,
       selectFreePreset,
@@ -475,6 +493,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       plan,
       role,
       canCustomizeLayout,
+      cyberDuckUnlocked,
     ],
   );
 

@@ -141,6 +141,7 @@ export const PreferencesResponseSchema = z.object({
   displayName: z.string().min(1),
   plan: PlanSchema,
   role: UserRoleSchema,
+  cyberDuckUnlocked: z.boolean().optional(),
 });
 export type PreferencesResponse = z.infer<typeof PreferencesResponseSchema>;
 

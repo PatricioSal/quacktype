@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   MAX_PLAUSIBLE_WPM_TENTHS,
-  resolveDuckCosmetics,
   type CompletedSprint,
   type LayoutConfig,
   type RoomPlayerState,
@@ -15,8 +14,7 @@ import {
   formatDurationSeconds,
   formatWpm,
 } from "@/lib/format";
-import { DUCK_LOCKER_PRESETS, DuckAvatar } from "./DuckAvatar";
-import { useOptionalPreferences } from "./PreferencesProvider";
+import { DuckAvatar } from "./DuckAvatar";
 import { getPlayerDuck } from "./RaceTrack";
 import { WpmSparkline } from "./WpmSparkline";
 
@@ -116,10 +114,6 @@ export function MultiplayerPodium({
     };
   }, [room.visibility, podiumEndsAt]);
 
-  const prefs = useOptionalPreferences();
-  const equippedDuck = resolveDuckCosmetics(prefs?.visual.duck);
-  const quickLockerPresets = DUCK_LOCKER_PRESETS.slice(0, 4);
-
   const sorted = sortResults(results);
   const podiumOrder = [
     sorted[1] ? { player: sorted[1], place: 2 as const } : null,
@@ -129,6 +123,7 @@ export function MultiplayerPodium({
 
   const showSparkline =
     completedSprint !== null && sparklinePosition !== "hidden";
+  const isSidebarSparkline = showSparkline && sparklinePosition === "sidebar";
   const isHost = Boolean(selfPlayer?.isHost);
 
   return (
@@ -218,7 +213,13 @@ export function MultiplayerPodium({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-6">
+      <div
+        className={
+          isSidebarSparkline
+            ? "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
+            : "flex flex-col gap-6"
+        }
+      >
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[var(--border)] bg-[var(--surface-alt)]/60 text-[11px] uppercase tracking-wider text-[var(--muted)]">
@@ -311,102 +312,42 @@ export function MultiplayerPodium({
           </table>
         </div>
 
-        {showSparkline || prefs ? (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-            {showSparkline ? (
-              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)]/35 p-4">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[var(--text)]">
-                    WPM Speed Sparkline
-                  </span>
-                  <span className="text-[11px] text-[var(--muted)]">
-                    1s intervals
-                  </span>
+        {showSparkline ? (
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)]/35 p-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--text)]">
+                WPM Speed Sparkline
+              </span>
+              <span className="text-[11px] text-[var(--muted)]">
+                1s intervals
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <div className="font-semibold tabular-nums text-[var(--text)]">
+                  {formatWpm(completedSprint.metrics.wpmTenths)} WPM
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                    <div className="font-semibold tabular-nums text-[var(--text)]">
-                      {formatWpm(completedSprint.metrics.wpmTenths)} WPM
-                    </div>
-                    <div className="text-[10px] text-[var(--muted)]">Net</div>
-                  </div>
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                    <div className="font-semibold tabular-nums text-[var(--accent-secondary)]">
-                      {formatAccuracy(completedSprint.metrics.accuracyBps)}
-                    </div>
-                    <div className="text-[10px] text-[var(--muted)]">
-                      Accuracy
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                    <div className="font-semibold tabular-nums text-[var(--text)]">
-                      {completedSprint.correctedErrors +
-                        completedSprint.uncorrectedErrors}
-                    </div>
-                    <div className="text-[10px] text-[var(--muted)]">
-                      Errors
-                    </div>
-                  </div>
-                </div>
-                <WpmSparkline buckets={completedSprint.buckets} />
+                <div className="text-[10px] text-[var(--muted)]">Net</div>
               </div>
-            ) : null}
-
-            {prefs ? (
-              <div className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-alt)]/35 p-4">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[var(--text)]">
-                    Duck Locker
-                  </span>
-                  <Link
-                    href="/settings"
-                    className="text-[11px] font-medium text-[var(--accent)] hover:underline"
-                  >
-                    Customize →
-                  </Link>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <div className="font-semibold tabular-nums text-[var(--accent-secondary)]">
+                  {formatAccuracy(completedSprint.metrics.accuracyBps)}
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {quickLockerPresets.map((preset) => {
-                    const isEquipped =
-                      equippedDuck.finish === preset.finish &&
-                      equippedDuck.accessory === preset.accessory;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() =>
-                          prefs.updateVisual({
-                            duck: {
-                              finish: preset.finish,
-                              accessory: preset.accessory,
-                              trail: preset.trail,
-                            },
-                          })
-                        }
-                        className={`relative flex flex-col items-center gap-1 rounded-lg border p-2.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                          isEquipped
-                            ? "border-[var(--accent)] bg-[var(--surface)]"
-                            : "border-[var(--border)] bg-[var(--surface)]/60 hover:border-[var(--accent)]/50"
-                        }`}
-                      >
-                        <DuckAvatar
-                          finish={preset.finish}
-                          accessory={preset.accessory}
-                          size={34}
-                        />
-                        <span className="text-xs font-semibold text-[var(--text)]">
-                          {preset.label}
-                        </span>
-                        <span className="text-[10px] text-[var(--muted)]">
-                          {preset.subtitle}
-                          {isEquipped ? " · Equipped" : ""}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="text-[10px] text-[var(--muted)]">
+                  Accuracy
                 </div>
               </div>
-            ) : null}
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <div className="font-semibold tabular-nums text-[var(--text)]">
+                  {completedSprint.correctedErrors +
+                    completedSprint.uncorrectedErrors}
+                </div>
+                <div className="text-[10px] text-[var(--muted)]">
+                  Errors
+                </div>
+              </div>
+            </div>
+            <WpmSparkline buckets={completedSprint.buckets} />
           </div>
         ) : null}
       </div>

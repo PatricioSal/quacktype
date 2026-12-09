@@ -21,7 +21,7 @@ import {
 } from "@/lib/format";
 import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
-import { DUCK_LOCKER_PRESETS, DuckAvatar } from "@/components/DuckAvatar";
+import { DuckAvatar } from "@/components/DuckAvatar";
 import { useOptionalPreferences } from "@/components/PreferencesProvider";
 
 function MatchStatusBadge({ match }: { match: RecentMatchDto }) {
@@ -330,12 +330,8 @@ export function ProfileView() {
   }
 
   const pbByKey = new Map<string, PersonalBestDto>();
-  let highestPbWpmTenths = 0;
   for (const pb of profile.personalBests) {
     pbByKey.set(`${pb.difficulty}:${pb.mode}`, pb);
-    if (pb.bestWpmTenths > highestPbWpmTenths) {
-      highestPbWpmTenths = pb.bestWpmTenths;
-    }
   }
   const activeDuck = resolveDuckCosmetics(prefs?.visual.duck);
 
@@ -427,152 +423,66 @@ export function ProfileView() {
         </div>
       </section>
 
-      {/* 3. Personal Bests + Duck Locker 2-Column Showcase (Mockup 09) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section aria-label="Personal bests" className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
-            Personal Bests
-          </h2>
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-            {DIFFICULTY_OPTIONS.map((tier) => {
-              const soloPb = pbByKey.get(`${tier.id}:single`);
-              const mpPb = pbByKey.get(`${tier.id}:multiplayer`);
+      {/* 3. Personal Bests (3 full-width difficulty cards) */}
+      <section aria-label="Personal bests" className="space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">
+          Personal Bests
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {DIFFICULTY_OPTIONS.map((tier) => {
+            const soloPb = pbByKey.get(`${tier.id}:single`);
+            const mpPb = pbByKey.get(`${tier.id}:multiplayer`);
 
-              return (
-                <div
-                  key={tier.id}
-                  data-testid={`pb-card-${tier.id}`}
-                  className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
-                >
-                  <h3 className="text-base font-semibold text-[var(--text)]">
-                    {tier.label}
-                  </h3>
+            return (
+              <div
+                key={tier.id}
+                data-testid={`pb-card-${tier.id}`}
+                className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
+              >
+                <h3 className="text-base font-semibold text-[var(--text)]">
+                  {tier.label}
+                </h3>
 
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/45 px-3 py-2 text-xs">
-                      <span className="font-medium text-[var(--muted)]">Solo</span>
-                      {soloPb ? (
-                        <span className="font-semibold tabular-nums text-[var(--text)]">
-                          <span className="text-[var(--accent)]">
-                            {formatWpm(soloPb.bestWpmTenths)} WPM
-                          </span>
-                          {" · "}
-                          <span>{formatAccuracy(soloPb.accuracyBps)}</span>
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/45 px-3 py-2 text-xs">
+                    <span className="shrink-0 font-medium text-[var(--muted)]">
+                      Solo
+                    </span>
+                    {soloPb ? (
+                      <span className="whitespace-nowrap text-right font-semibold tabular-nums text-[var(--text)]">
+                        <span className="text-[var(--accent)]">
+                          {formatWpm(soloPb.bestWpmTenths)} WPM
                         </span>
-                      ) : (
-                        <span className="text-[var(--muted)]">—</span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/45 px-3 py-2 text-xs">
-                      <span className="font-medium text-[var(--muted)]">
-                        Multiplayer
+                        {" · "}
+                        <span>{formatAccuracy(soloPb.accuracyBps)}</span>
                       </span>
-                      {mpPb ? (
-                        <span className="font-semibold tabular-nums text-[var(--text)]">
-                          <span className="text-[var(--accent)]">
-                            {formatWpm(mpPb.bestWpmTenths)} WPM
-                          </span>
-                          {" · "}
-                          <span>{formatAccuracy(mpPb.accuracyBps)}</span>
+                    ) : (
+                      <span className="text-[var(--muted)]">—</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/45 px-3 py-2 text-xs">
+                    <span className="shrink-0 font-medium text-[var(--muted)]">
+                      Multiplayer
+                    </span>
+                    {mpPb ? (
+                      <span className="whitespace-nowrap text-right font-semibold tabular-nums text-[var(--text)]">
+                        <span className="text-[var(--accent)]">
+                          {formatWpm(mpPb.bestWpmTenths)} WPM
                         </span>
-                      ) : (
-                        <span className="text-[var(--muted)]">—</span>
-                      )}
-                    </div>
+                        {" · "}
+                        <span>{formatAccuracy(mpPb.accuracyBps)}</span>
+                      </span>
+                    ) : (
+                      <span className="text-[var(--muted)]">—</span>
+                    )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section
-          aria-label="Duck Locker"
-          className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-[var(--text)]">
-              Duck Locker
-            </h2>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-[11px] text-[var(--muted)]">
-              Independent of page theme
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {DUCK_LOCKER_PRESETS.map((preset) => {
-              const isLocked =
-                preset.unlockWpm !== undefined &&
-                highestPbWpmTenths < preset.unlockWpm * 10;
-              const isEquipped =
-                activeDuck.finish === preset.finish &&
-                activeDuck.accessory === preset.accessory;
-
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  disabled={isLocked || !prefs}
-                  onClick={() =>
-                    prefs?.updateVisual({
-                      duck: {
-                        finish: preset.finish,
-                        accessory: preset.accessory,
-                        trail: preset.trail,
-                      },
-                    })
-                  }
-                  className={`relative flex flex-col items-center gap-1.5 rounded-lg border p-2.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-default ${
-                    isEquipped
-                      ? "border-[var(--accent)] bg-[var(--surface-alt)]"
-                      : isLocked
-                        ? "border-[var(--border)] bg-[var(--bg)]/50 opacity-75"
-                        : "border-[var(--border)] bg-[var(--bg)]/60 hover:border-[var(--accent)]/50"
-                  }`}
-                >
-                  {isEquipped ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-1.5 top-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[#0b0d11]"
-                    >
-                      ✓
-                    </span>
-                  ) : isLocked ? (
-                    <span
-                      aria-label="Locked"
-                      className="absolute right-1.5 top-1.5 text-[11px] text-[var(--muted)]"
-                    >
-                      🔒
-                    </span>
-                  ) : null}
-
-                  <DuckAvatar
-                    finish={preset.finish}
-                    accessory={preset.accessory}
-                    size={38}
-                    locked={isLocked}
-                  />
-                  <span className="text-xs font-semibold text-[var(--text)]">
-                    {preset.label}
-                  </span>
-                  <span className="text-[10px] text-[var(--muted)]">
-                    {preset.subtitle}
-                    {isEquipped ? " · Equipped" : isLocked ? " · Locked" : ""}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <Link
-            href="/settings"
-            className="inline-flex w-full items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            Customize Duck
-          </Link>
-        </section>
-      </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* 4. Recent Matches (rolling up to 25) */}
       <section aria-label="Recent matches" className="space-y-3">

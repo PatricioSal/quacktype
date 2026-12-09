@@ -146,7 +146,8 @@ function ToggleRow({
  * Right column controls My Duck (finish, accessory, race trail) with a split dark/light proof stage.
  */
 export function VisualSettingsPanel() {
-  const { guest, updateGuestName, visual, updateVisual } = usePreferences();
+  const { guest, updateGuestName, visual, updateVisual, cyberDuckUnlocked } =
+    usePreferences();
 
   const [draftName, setDraftName] = useState<string>(guest.displayName);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -182,6 +183,9 @@ export function VisualSettingsPanel() {
   };
 
   const updateDuckFinish = (finish: DuckFinish) => {
+    if (finish === "cyber-duck" && !cyberDuckUnlocked) {
+      return;
+    }
     updateVisual({ duck: { ...duck, finish } });
   };
 
@@ -438,18 +442,21 @@ export function VisualSettingsPanel() {
             </div>
 
             {/* Split Obsidian Dark / Paper Light Stage (Mockup 10) */}
-            <div className="relative flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--border)]">
-              <div className="grid h-full w-full grid-cols-2" aria-hidden="true">
+            <div className="relative flex h-48 w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--border)]">
+              <div
+                className="absolute inset-0 grid h-full w-full grid-cols-2"
+                aria-hidden="true"
+              >
                 <div className="bg-[#0b0d11]" />
                 <div className="bg-[#f8f7f4]" />
               </div>
-              <span className="absolute right-3 top-3 rounded-full border border-[#dcd8cf] bg-[#ffffff]/95 px-2.5 py-1 text-[11px] font-medium text-[#18181b] shadow-sm">
+              <span className="absolute right-2.5 top-2.5 z-20 rounded-full border border-[#dcd8cf] bg-[#ffffff]/95 px-2.5 py-1 text-[11px] font-medium text-[#18181b] shadow-sm">
                 Always stays your look on every theme
               </span>
-              <div className="relative z-10 drop-shadow-md">
+              <div className="relative z-10 mt-4 drop-shadow-md">
                 <DuckAvatar
                   duck={duck}
-                  size={104}
+                  size={100}
                   label={`Duck preview: ${duck.finish} with ${duck.accessory}`}
                 />
               </div>
@@ -463,29 +470,43 @@ export function VisualSettingsPanel() {
               <div
                 role="group"
                 aria-label="Duck finish"
-                className="grid grid-cols-3 gap-2 sm:grid-cols-6"
+                className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
               >
                 {DUCK_FINISH_OPTIONS.map((option) => {
-                  const isSelected = duck.finish === option.id;
+                  const isLocked =
+                    option.id === "cyber-duck" && !cyberDuckUnlocked;
+                  const isSelected = !isLocked && duck.finish === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
+                      disabled={isLocked}
                       data-duck-finish-option={option.id}
                       aria-pressed={isSelected}
                       onClick={() => updateDuckFinish(option.id)}
-                      className={`flex flex-col items-center gap-1.5 rounded-lg border px-2 py-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                        isSelected
-                          ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--text)]"
-                          : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
+                      className={`relative flex flex-col items-center gap-1.5 rounded-lg border px-2.5 py-2.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        isLocked
+                          ? "cursor-not-allowed border-[var(--border)] bg-[var(--bg)]/40 text-[var(--muted)] opacity-65"
+                          : isSelected
+                            ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--text)]"
+                            : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
                       }`}
                     >
+                      {isLocked ? (
+                        <span
+                          aria-label="Locked"
+                          className="absolute right-2 top-1.5 text-[11px]"
+                        >
+                          🔒
+                        </span>
+                      ) : null}
                       <span
                         aria-hidden="true"
                         className="inline-flex h-7 w-7 items-center justify-center rounded-full border-2"
                         style={{
                           backgroundColor: option.swatch,
                           borderColor: isSelected ? "#facc15" : "#262f3f",
+                          opacity: isLocked ? 0.5 : 1,
                         }}
                       >
                         {isSelected ? (
@@ -494,9 +515,14 @@ export function VisualSettingsPanel() {
                           </span>
                         ) : null}
                       </span>
-                      <span className="text-[11px] font-medium leading-tight">
+                      <span className="text-xs font-medium leading-tight">
                         {option.label}
                       </span>
+                      {isLocked ? (
+                        <span className="text-[10px] leading-none text-[var(--muted)]">
+                          150 WPM · Locked
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -511,7 +537,7 @@ export function VisualSettingsPanel() {
               <div
                 role="group"
                 aria-label="Duck accessory"
-                className="grid grid-cols-3 gap-2 sm:grid-cols-6"
+                className="grid grid-cols-2 gap-2 sm:grid-cols-3"
               >
                 {DUCK_ACCESSORY_OPTIONS.map((option) => {
                   const isSelected = duck.accessory === option.id;
@@ -522,13 +548,13 @@ export function VisualSettingsPanel() {
                       data-duck-accessory-option={option.id}
                       aria-pressed={isSelected}
                       onClick={() => updateDuckAccessory(option.id)}
-                      className={`flex flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`flex items-center justify-center rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         isSelected
                           ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
                           : "border-[var(--border)] bg-[var(--bg)]/50 text-[var(--muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
                       }`}
                     >
-                      <span className="text-[11px]">{option.label}</span>
+                      <span className="whitespace-nowrap">{option.label}</span>
                     </button>
                   );
                 })}

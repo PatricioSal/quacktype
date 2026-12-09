@@ -16,7 +16,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AppDatabase } from "@/db";
-import { schema, userPreferences, users } from "@/db/schema";
+import { leaderboardEntries, schema, userPreferences, users } from "@/db/schema";
 import {
   handleGetPreferences,
   handleUpdatePreferences,
@@ -520,5 +520,52 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     // Ensure no user_preferences rows were created by invalid payloads
     const allPrefs = await db.select().from(userPreferences);
     expect(allPrefs).toHaveLength(0);
+  });
+
+  it("blocks equipping Cyber Duck with 403 CYBER_DUCK_LOCKED until the user achieves >= 150.0 WPM on a ranked sprint", async () => {
+    const cyberVisual: VisualSettings = {
+      ...DEFAULT_VISUAL_SETTINGS,
+      duck: {
+        finish: "cyber-duck",
+        accessory: "none",
+        trail: "sparks",
+      },
+    };
+
+    const lockedPut = await handleUpdatePreferences(
+      { visualSettings: cyberVisual },
+      { db, session: freeUser },
+    );
+    expect(lockedPut).toEqual({
+      status: 403,
+      body: {
+        error: "Reach 150 WPM on a ranked sprint to unlock Cyber Duck",
+        code: "CYBER_DUCK_LOCKED",
+      },
+    });
+
+    await db.insert(leaderboardEntries).values({
+      userId: freeUser.id,
+      difficulty: "easy",
+      mode: "single",
+      bestWpmTenths: 1512,
+      accuracyBps: 9850,
+      matchId: "match-150-unlock",
+    });
+
+    const unlockedPut = await handleUpdatePreferences(
+      { visualSettings: cyberVisual },
+      { db, session: freeUser },
+    );
+    expect(unlockedPut.status).toBe(200);
+    if (unlockedPut.status !== 200) throw new Error("Expected 200");
+    expect(unlockedPut.body.cyberDuckUnlocked).toBe(true);
+    expect(unlockedPut.body.visualSettings.duck?.finish).toBe("cyber-duck");
+
+    const unlockedGet = await handleGetPreferences({ db, session: freeUser });
+    expect(unlockedGet.status).toBe(200);
+    if (unlockedGet.status !== 200) throw new Error("Expected 200");
+    expect(unlockedGet.body.cyberDuckUnlocked).toBe(true);
+    expect(unlockedGet.body.visualSettings.duck?.finish).toBe("cyber-duck");
   });
 });

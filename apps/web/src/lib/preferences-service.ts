@@ -1,4 +1,5 @@
 import {
+  CYBER_DUCK_UNLOCK_WPM_TENTHS,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
   LayoutConfigSchema,
@@ -12,9 +13,9 @@ import {
   type UserRole,
   type VisualSettings,
 } from "@typing-game/shared";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { AppDatabase } from "../db";
-import { userPreferences, users } from "../db/schema";
+import { leaderboardEntries, userPreferences, users } from "../db/schema";
 import { resolveDisplayName } from "./display-name";
 import type { AuthenticatedUser } from "./session";
 
@@ -29,7 +30,10 @@ export interface PreferencesServiceDeps {
 
 export type PreferencesErrorResult =
   | { status: 400 | 401 | 503; body: { error: string } }
-  | { status: 403; body: { error: string; code: "PRO_REQUIRED" } };
+  | {
+      status: 403;
+      body: { error: string; code: "PRO_REQUIRED" | "CYBER_DUCK_LOCKED" };
+    };
 
 export type PreferencesServiceResult =
   | { status: 200; body: PreferencesResponse }
@@ -39,6 +43,38 @@ export const PRO_REQUIRED_ERROR_BODY = {
   error: "Pro subscription required for custom layouts",
   code: "PRO_REQUIRED",
 } as const;
+
+export const CYBER_DUCK_LOCKED_ERROR_BODY = {
+  error: "Reach 150 WPM on a ranked sprint to unlock Cyber Duck",
+  code: "CYBER_DUCK_LOCKED",
+} as const;
+
+async function isCyberDuckUnlocked(
+  db: AppDatabase,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      maxWpmTenths: sql<number>`coalesce(max(${leaderboardEntries.bestWpmTenths}), 0)::int`,
+    })
+    .from(leaderboardEntries)
+    .where(eq(leaderboardEntries.userId, userId));
+
+  return Number(row?.maxWpmTenths ?? 0) >= CYBER_DUCK_UNLOCK_WPM_TENTHS;
+}
+
+function sanitizeVisualSettingsForEntitlement(
+  visual: VisualSettings,
+  cyberDuckUnlocked: boolean,
+): VisualSettings {
+  if (!cyberDuckUnlocked && visual.duck?.finish === "cyber-duck") {
+    return {
+      ...visual,
+      duck: { ...visual.duck, finish: "mallard-teal" },
+    };
+  }
+  return visual;
+}
 
 function parseVisualSettingsOrDefault(value: unknown): VisualSettings {
   const parsed = VisualSettingsSchema.safeParse(value);
@@ -63,13 +99,14 @@ export async function handleGetPreferences(
 
   const userId = deps.session.id;
 
-  const [[userRow], [prefRow]] = await Promise.all([
+  const [[userRow], [prefRow], cyberDuckUnlocked] = await Promise.all([
     deps.db.select().from(users).where(eq(users.id, userId)).limit(1),
     deps.db
       .select()
       .from(userPreferences)
       .where(eq(userPreferences.userId, userId))
       .limit(1),
+    isCyberDuckUnlocked(deps.db, userId),
   ]);
 
   if (!userRow) {
@@ -82,11 +119,15 @@ export async function handleGetPreferences(
   return {
     status: 200,
     body: {
-      visualSettings: parseVisualSettingsOrDefault(prefRow?.visualSettings),
+      visualSettings: sanitizeVisualSettingsForEntitlement(
+        parseVisualSettingsOrDefault(prefRow?.visualSettings),
+        cyberDuckUnlocked,
+      ),
       activeLayout: parseLayoutConfigOrDefault(prefRow?.activeLayout),
       displayName: resolveDisplayName(userRow.displayName, userRow.name),
       plan,
       role,
+      ...(cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
     },
   };
 }
@@ -109,11 +150,10 @@ export async function handleUpdatePreferences(
   }
 
   const userId = deps.session.id;
-  const [userRow] = await deps.db
-    .select()
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
+  const [[userRow], cyberDuckUnlocked] = await Promise.all([
+    deps.db.select().from(users).where(eq(users.id, userId)).limit(1),
+    isCyberDuckUnlocked(deps.db, userId),
+  ]);
 
   if (!userRow) {
     return { status: 401, body: { error: "UNAUTHORIZED" } };
@@ -136,6 +176,16 @@ export async function handleUpdatePreferences(
     }
   }
 
+  if (
+    body.visualSettings?.duck?.finish === "cyber-duck" &&
+    !cyberDuckUnlocked
+  ) {
+    return {
+      status: 403,
+      body: { ...CYBER_DUCK_LOCKED_ERROR_BODY },
+    };
+  }
+
   const now = deps.now ?? new Date();
 
   const updated = await deps.db.transaction(async (tx) => {
@@ -145,9 +195,11 @@ export async function handleUpdatePreferences(
       .where(eq(userPreferences.userId, userId))
       .limit(1);
 
-    const nextVisualSettings =
+    const nextVisualSettings = sanitizeVisualSettingsForEntitlement(
       body.visualSettings ??
-      parseVisualSettingsOrDefault(existingPref?.visualSettings);
+        parseVisualSettingsOrDefault(existingPref?.visualSettings),
+      cyberDuckUnlocked,
+    );
     const nextActiveLayout =
       body.activeLayout ??
       parseLayoutConfigOrDefault(existingPref?.activeLayout);
@@ -188,6 +240,7 @@ export async function handleUpdatePreferences(
       displayName: nextDisplayName,
       plan: authoritativePlan,
       role: authoritativeRole,
+      ...(cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
     };
   });
 

@@ -131,6 +131,8 @@ export const DEFAULT_DUCK_COSMETICS: DuckCosmetics = {
   trail: "minimal-line",
 };
 
+export const CYBER_DUCK_UNLOCK_WPM_TENTHS = 1500;
+
 const STANDARD_DUCK_FINISHES: readonly DuckFinish[] = [
   "mallard-teal",
   "classic-gold",
