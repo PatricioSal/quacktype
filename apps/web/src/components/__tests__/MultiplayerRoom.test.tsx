@@ -21,16 +21,25 @@ import {
   type ServerWsMessage,
 } from "@typing-game/shared";
 import * as authClientModule from "../../lib/auth-client";
+import { ActiveRoomProvider } from "../ActiveRoomProvider";
 import * as preferencesModule from "../PreferencesProvider";
 import { PreferencesProvider } from "../PreferencesProvider";
 import { MultiplayerRoom } from "../MultiplayerRoom";
+import { RoomRouteActivator } from "../RoomRouteActivator";
 
 const pushMock = vi.fn();
+const playKeyClickMock = vi.fn();
+const playCountdownBeepMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: pushMock,
   }),
+}));
+
+vi.mock("../../lib/sound", () => ({
+  playKeyClick: (...args: unknown[]) => playKeyClickMock(...args),
+  playCountdownBeep: (...args: unknown[]) => playCountdownBeepMock(...args),
 }));
 
 const BASE_URL = "https://rt.example.com";
@@ -185,6 +194,8 @@ describe("MultiplayerRoom", () => {
   beforeEach(() => {
     localStorage.clear();
     pushMock.mockReset();
+    playKeyClickMock.mockReset();
+    playCountdownBeepMock.mockReset();
     vi.restoreAllMocks();
   });
 
@@ -287,11 +298,14 @@ describe("MultiplayerRoom", () => {
         endsAt: Date.now() + 3000,
       });
     });
-    expect(screen.getByTestId("multiplayer-arena")).toHaveAttribute(
-      "data-room-status",
-      "countdown",
-    );
+    const arenaDuringCountdown = screen.getByTestId("multiplayer-arena");
+    expect(arenaDuringCountdown).toHaveAttribute("data-room-status", "countdown");
     expect(screen.getByTestId("race-countdown")).toHaveTextContent("3");
+    const blurredWrapper = arenaDuringCountdown.querySelector('[data-blurred="true"]');
+    expect(blurredWrapper).not.toBeNull();
+    expect(blurredWrapper).toHaveAttribute("aria-hidden", "true");
+    expect(blurredWrapper?.className).toContain("blur-md");
+    expect(playCountdownBeepMock).toHaveBeenNthCalledWith(1, "tick");
 
     act(() => {
       ws.simulateMessage({
@@ -301,6 +315,7 @@ describe("MultiplayerRoom", () => {
       });
     });
     expect(screen.getByTestId("race-countdown")).toHaveTextContent("2");
+    expect(playCountdownBeepMock).toHaveBeenNthCalledWith(2, "tick");
 
     act(() => {
       ws.simulateMessage({
@@ -310,6 +325,7 @@ describe("MultiplayerRoom", () => {
       });
     });
     expect(screen.getByTestId("race-countdown")).toHaveTextContent("1");
+    expect(playCountdownBeepMock).toHaveBeenNthCalledWith(3, "tick");
 
     act(() => {
       ws.simulateMessage({
@@ -324,6 +340,12 @@ describe("MultiplayerRoom", () => {
     const arena = screen.getByTestId("multiplayer-arena");
     expect(arena).toHaveAttribute("data-room-status", "racing");
     expect(arena).toHaveAttribute("data-difficulty", "medium");
+    expect(arena.querySelector('[data-blurred="true"]')).toBeNull();
+    const goOverlay = screen.getByTestId("race-go");
+    expect(goOverlay).toBeInTheDocument();
+    expect(goOverlay.className).toContain("pointer-events-none");
+    expect(playCountdownBeepMock).toHaveBeenNthCalledWith(4, "go");
+    expect(playCountdownBeepMock).toHaveBeenCalledTimes(4);
 
     const promptEl = screen.getByLabelText("Typing prompt");
     const words = Array.from(promptEl.querySelectorAll("[data-word-index]")).map(
@@ -1489,5 +1511,275 @@ describe("MultiplayerRoom", () => {
     expect(rows[1]).toHaveTextContent("2nd");
     expect(rows[1]).toHaveTextContent("SpeedHack");
     expect(rows[1]).toHaveTextContent("Flagged (implausible)");
+  });
+
+  it("hides GO! flash after 700ms, skips tick > 3, plays countdown audio with soundEnabled=false, and resets across cancelled countdowns", () => {
+    vi.useFakeTimers();
+    vi.spyOn(preferencesModule, "usePreferences").mockReturnValue({
+      guest: {
+        guestId: "55555555-5555-4555-8555-555555555555",
+        displayName: "MutedTester",
+      },
+      updateGuestName: vi.fn(),
+      visual: { ...DEFAULT_VISUAL_SETTINGS, soundEnabled: false },
+      updateVisual: vi.fn(),
+      activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+      selectFreePreset: vi.fn(),
+      saveCustomLayout: vi.fn(),
+      plan: "free",
+      role: "user",
+      canCustomizeLayout: false,
+    });
+
+    const sockets: MockWebSocket[] = [];
+    render(
+      <MultiplayerRoom
+        roomCode="AB2C3D"
+        realtimeBaseUrl={BASE_URL}
+        createWebSocket={(url) => {
+          const ws = new MockWebSocket(url);
+          sockets.push(ws);
+          return ws as unknown as WebSocket;
+        }}
+      />,
+    );
+    const ws = sockets[0]!;
+
+    act(() => {
+      ws.simulateOpen();
+      ws.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({
+          players: [
+            makePlayer({
+              playerId: "guest:55555555-5555-4555-8555-555555555555",
+              displayName: "MutedTester",
+            }),
+          ],
+          selfPlayerId: "guest:55555555-5555-4555-8555-555555555555",
+        }),
+      });
+    });
+
+    // Seconds > 3 must not trigger ticks.
+    act(() => {
+      ws.simulateMessage({
+        type: "countdown",
+        secondsRemaining: 5,
+        endsAt: Date.now() + 5000,
+      });
+    });
+    expect(playCountdownBeepMock).not.toHaveBeenCalled();
+
+    // Tick 3 plays even when visual.soundEnabled is false.
+    act(() => {
+      ws.simulateMessage({
+        type: "countdown",
+        secondsRemaining: 3,
+        endsAt: Date.now() + 3000,
+      });
+    });
+    expect(playCountdownBeepMock).toHaveBeenCalledTimes(1);
+    expect(playCountdownBeepMock).toHaveBeenLastCalledWith("tick");
+
+    // Cancel countdown back to waiting, then restart -> 3, 2, 1 and GO replay cleanly.
+    act(() => {
+      ws.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({ status: "waiting" }),
+      });
+    });
+    act(() => {
+      ws.simulateMessage({
+        type: "countdown",
+        secondsRemaining: 3,
+        endsAt: Date.now() + 3000,
+      });
+    });
+    act(() => {
+      ws.simulateMessage({
+        type: "countdown",
+        secondsRemaining: 2,
+        endsAt: Date.now() + 2000,
+      });
+    });
+    act(() => {
+      ws.simulateMessage({
+        type: "countdown",
+        secondsRemaining: 1,
+        endsAt: Date.now() + 1000,
+      });
+    });
+
+    expect(playCountdownBeepMock).toHaveBeenCalledTimes(4);
+
+    act(() => {
+      ws.simulateMessage({
+        type: "race_started",
+        matchId: "match-go-timer",
+        difficulty: "easy",
+        promptSeed: 1234,
+        startedAt: Date.now(),
+      });
+    });
+
+    expect(playCountdownBeepMock).toHaveBeenCalledTimes(5);
+    expect(playCountdownBeepMock).toHaveBeenLastCalledWith("go");
+    expect(screen.getByTestId("race-go")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(699);
+    });
+    expect(screen.getByTestId("race-go")).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByTestId("race-go")).not.toBeInTheDocument();
+  });
+
+  it("renders in-room Leave room button calling requestLeave('/multiplayer') and wires leaveRoom onto Podium & fatal error links", () => {
+    const sockets: MockWebSocket[] = [];
+    const renderInProvider = () =>
+      render(
+        <PreferencesProvider>
+          <ActiveRoomProvider>
+            <RoomRouteActivator roomCode="AB2C3D" />
+            <MultiplayerRoom
+              roomCode="AB2C3D"
+              realtimeBaseUrl={BASE_URL}
+              createWebSocket={(url) => {
+                const ws = new MockWebSocket(url);
+                sockets.push(ws);
+                return ws as unknown as WebSocket;
+              }}
+            />
+          </ActiveRoomProvider>
+        </PreferencesProvider>,
+      );
+
+    // 1. Waiting view Leave room button opens LeaveRoomDialog and navigates on confirm.
+    const firstRender = renderInProvider();
+    const ws1 = sockets[0]!;
+    act(() => {
+      ws1.simulateOpen();
+      ws1.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({ status: "waiting" }),
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave room" }));
+    const waitingDialog = screen.getByRole("alertdialog");
+    expect(waitingDialog).toHaveTextContent("Leave room AB2C3D?");
+    expect(waitingDialog).not.toHaveTextContent("Your current race won't count.");
+
+    fireEvent.click(
+      within(waitingDialog).getByRole("button", { name: "Stay in room" }),
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    // 2. Racing view Leave room button includes active race warning & confirms to /multiplayer.
+    act(() => {
+      ws1.simulateMessage({
+        type: "race_started",
+        matchId: "match-leave",
+        difficulty: "easy",
+        promptSeed: 888,
+        startedAt: Date.now(),
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Leave room" }));
+    const racingDialog = screen.getByRole("alertdialog");
+    expect(racingDialog).toHaveTextContent("Your current race won't count.");
+    fireEvent.click(
+      within(racingDialog).getByRole("button", { name: "Leave room" }),
+    );
+    expect(pushMock).toHaveBeenCalledWith("/multiplayer");
+    firstRender.unmount();
+
+    // 3. Podium Back to Lobby & Leave links call leaveRoom (no dialog) and top bar Leave room opens dialog.
+    const secondRender = renderInProvider();
+    const ws2 = sockets[1]!;
+    act(() => {
+      ws2.simulateOpen();
+      ws2.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({ status: "finished", visibility: "private" }),
+      });
+      ws2.simulateMessage({
+        type: "race_finished",
+        matchId: "match-podium-leave",
+        isRanked: false,
+        podiumEndsAt: null,
+        results: [
+          makePlayer({
+            status: "finished",
+            placement: 1,
+            wpmTenths: 900,
+            accuracyBps: 9900,
+            durationMs: 10_000,
+          }),
+        ],
+      });
+    });
+
+    expect(screen.getByRole("button", { name: "Leave room" })).toBeInTheDocument();
+    const podiumBackLink = screen.getByRole("link", { name: "Back to Lobby" });
+    fireEvent.click(podiumBackLink);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    // Public podium "Leave" link also clears active room cleanly.
+    act(() => {
+      ws2.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({
+          status: "finished",
+          visibility: "public",
+          podiumEndsAt: Date.now() + 10_000,
+        }),
+      });
+      ws2.simulateMessage({
+        type: "race_finished",
+        matchId: "match-podium-leave-pub",
+        isRanked: true,
+        podiumEndsAt: Date.now() + 10_000,
+        results: [
+          makePlayer({
+            status: "finished",
+            placement: 1,
+            wpmTenths: 900,
+            accuracyBps: 9900,
+            durationMs: 10_000,
+          }),
+        ],
+      });
+    });
+    const publicLeaveLink = screen.getByRole("link", { name: /^Leave$/ });
+    fireEvent.click(publicLeaveLink);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    // 4. Fatal error view omits top bar Leave room button and wires leaveRoom on Back to Lobby & Solo Arena.
+    act(() => {
+      ws2.simulateMessage({
+        type: "room_closed",
+        reason: "Room closed",
+      });
+      ws2.simulateClose(WS_CLOSE_CODES.ROOM_CLOSED, "Room closed");
+    });
+    expect(
+      screen.queryByRole("button", { name: "Leave room" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Lobby" })).toHaveAttribute(
+      "href",
+      "/multiplayer",
+    );
+    expect(screen.getByRole("link", { name: "Solo Arena" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Solo Arena" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    secondRender.unmount();
   });
 });

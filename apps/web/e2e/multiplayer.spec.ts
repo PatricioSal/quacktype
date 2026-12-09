@@ -123,14 +123,57 @@ test.describe("Realtime multiplayer E2E suite", () => {
       await expect(lobbyB).toContainText("2 / 4");
       await expect(lobbyA).toContainText("2 / 4");
 
-      // Host (Context A) starts the match; both transition through countdown into racing.
+      // Context A navigates away to /settings while keeping the room connected via nav-room-tab.
+      const navA = pageA.getByRole("navigation", { name: "Primary navigation" });
+      await navA.getByRole("link", { name: "Settings" }).click();
+      await expect(pageA).toHaveURL(/\/settings$/);
+      await expect(
+        pageA.getByRole("heading", { name: "Settings & Layout" }),
+      ).toBeVisible();
+      await expect(pageA.getByTestId("active-room-host")).toBeHidden();
+
+      const roomTabA = pageA.getByTestId("nav-room-tab");
+      await expect(roomTabA).toBeVisible();
+      await expect(roomTabA).toContainText(`Room ${roomCode}`);
+      await expect(roomTabA).toContainText("Lobby");
+
+      await roomTabA.click();
+      await expect(pageA).toHaveURL(new RegExp(`/room/${roomCode}$`));
+      await expect(lobbyA).toBeVisible();
+      await expect(lobbyA).toContainText(roomCode);
+      await expect(lobbyA).toContainText("2 / 4");
+
+      // Clicking Solo opens the leave-confirm dialog; "Stay in room" keeps Context A in the room.
+      await navA.getByRole("link", { name: "Solo" }).click();
+      const leaveDialogA = pageA.getByRole("alertdialog");
+      await expect(leaveDialogA).toBeVisible();
+      await expect(leaveDialogA).toContainText(`Leave room ${roomCode}?`);
+      await leaveDialogA.getByRole("button", { name: "Stay in room" }).click();
+      await expect(leaveDialogA).toBeHidden();
+      await expect(pageA).toHaveURL(new RegExp(`/room/${roomCode}$`));
+      await expect(lobbyA).toBeVisible();
+
+      // Host (Context A) starts the match; both transition through countdown (overlay + blur + GO!) into racing.
       await lobbyA.getByRole("button", { name: "Start Match" }).click();
 
       const arenaA = pageA.getByTestId("multiplayer-arena");
       const arenaB = pageB.getByTestId("multiplayer-arena");
+      await Promise.all([
+        expect(pageA.getByTestId("race-countdown")).toBeVisible({
+          timeout: 5_000,
+        }),
+        expect(arenaA.locator('[data-blurred="true"]')).toBeVisible({
+          timeout: 5_000,
+        }),
+      ]);
+
       await expect(arenaA).toHaveAttribute("data-room-status", "racing", {
         timeout: 15_000,
       });
+      await expect(pageA.getByTestId("race-go")).toBeVisible({
+        timeout: 5_000,
+      });
+      await expect(arenaA.locator('[data-blurred="true"]')).toHaveCount(0);
       await expect(arenaB).toHaveAttribute("data-room-status", "racing", {
         timeout: 15_000,
       });
