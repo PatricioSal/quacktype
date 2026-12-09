@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Solo" },
   { href: "/multiplayer", label: "Multiplayer" },
   { href: "/leaderboard", label: "Leaderboard" },
+  { href: "/friends", label: "Friends" },
   { href: "/profile", label: "Profile" },
   { href: "/settings", label: "Settings" },
 ] as const;

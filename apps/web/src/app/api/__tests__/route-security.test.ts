@@ -7,6 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDatabase } from "@/db";
 import { schema, users } from "@/db/schema";
 import type { AuthenticatedUser } from "@/lib/session";
+import {
+  DELETE as friendRouteDelete,
+  GET as friendRouteGet,
+  PATCH as friendRoutePatch,
+} from "../friends/[userId]/route";
+import {
+  GET as friendsRouteGet,
+  POST as friendsRoutePost,
+} from "../friends/route";
 import { POST as settleRoutePost } from "../internal/matches/settle/route";
 import { GET as leaderboardRouteGet } from "../leaderboard/route";
 import { GET as playerProfileRouteGet } from "../players/[userId]/route";
@@ -184,6 +193,40 @@ describe("Custom API route guards, rate limits, and error boundaries", () => {
               method: "POST",
               headers: { Origin: "https://evil.example" },
             }),
+          ),
+      },
+      {
+        label: "POST /api/friends",
+        call: () =>
+          friendsRoutePost(
+            new Request("http://localhost:3000/api/friends", {
+              method: "POST",
+              headers: { Origin: "https://evil.example" },
+              body: JSON.stringify({ targetUserId: "user-bob" }),
+            }),
+          ),
+      },
+      {
+        label: "PATCH /api/friends/[userId]",
+        call: () =>
+          friendRoutePatch(
+            new Request("http://localhost:3000/api/friends/user-bob", {
+              method: "PATCH",
+              headers: { "Sec-Fetch-Site": "cross-site" },
+              body: JSON.stringify({ action: "accept" }),
+            }),
+            { params: Promise.resolve({ userId: "user-bob" }) },
+          ),
+      },
+      {
+        label: "DELETE /api/friends/[userId]",
+        call: () =>
+          friendRouteDelete(
+            new Request("http://localhost:3000/api/friends/user-bob", {
+              method: "DELETE",
+              headers: { Origin: "https://evil.example" },
+            }),
+            { params: Promise.resolve({ userId: "user-bob" }) },
           ),
       },
     ];
@@ -465,5 +508,54 @@ describe("Custom API route guards, rate limits, and error boundaries", () => {
       { params: Promise.resolve({ userId: "user-alice" }) },
     );
     expect(otherProfileRes.status).toBe(200);
+  });
+
+  it("enforces 60/min read and 30/min write per-user rate limits on /api/friends endpoints with Cache-Control: no-store", async () => {
+    getServerSessionMock.mockResolvedValue(alice);
+
+    for (let i = 0; i < 60; i++) {
+      const listRes = await friendsRouteGet(
+        new Request("http://localhost:3000/api/friends", { method: "GET" }),
+      );
+      expect(listRes.status).toBe(200);
+      expect(listRes.headers.get("cache-control")).toBe("no-store");
+    }
+
+    const read429 = await friendRouteGet(
+      new Request("http://localhost:3000/api/friends/user-bob", {
+        method: "GET",
+      }),
+      { params: Promise.resolve({ userId: "user-bob" }) },
+    );
+    expect(read429.status).toBe(429);
+    expect(Number(read429.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(read429.headers.get("cache-control")).toBe("no-store");
+
+    for (let i = 0; i < 30; i++) {
+      const writeRes = await friendsRoutePost(
+        new Request("http://localhost:3000/api/friends", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({ targetUserId: "user-nonexistent" }),
+        }),
+      );
+      expect(writeRes.status).toBe(404);
+      expect(writeRes.headers.get("cache-control")).toBe("no-store");
+    }
+
+    const write429 = await friendRouteDelete(
+      new Request("http://localhost:3000/api/friends/user-bob", {
+        method: "DELETE",
+        headers: { Origin: "http://localhost:3000" },
+      }),
+      { params: Promise.resolve({ userId: "user-bob" }) },
+    );
+    expect(write429.status).toBe(429);
+    expect(Number(write429.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(write429.headers.get("cache-control")).toBe("no-store");
+    await expect(write429.json()).resolves.toEqual({ error: "RATE_LIMITED" });
   });
 });

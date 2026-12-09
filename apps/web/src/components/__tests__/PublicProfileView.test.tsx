@@ -176,4 +176,83 @@ describe("PublicProfileView", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
   });
+
+  it("supports Add Friend, Cancel Request, Accept Friend, and Remove Friend for signed-in visitors while guests make zero /api/friends calls", async () => {
+    // Guest makes zero /api/friends calls
+    fetchMock.mockResolvedValueOnce(mockFetchJson(makePublicProfile()));
+    const { unmount } = render(<PublicProfileView userId="user-ada" />);
+    expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: /add friend/i }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // Signed-in visitor: none -> Add Friend -> pending_sent -> Cancel Request -> none
+    fetchMock.mockReset();
+    useAuthSessionMock.mockReturnValue({
+      user: {
+        id: "user-visitor",
+        email: "visitor@example.com",
+        displayName: "VisitorDuck",
+        image: null,
+        plan: "free",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    fetchMock
+      .mockResolvedValueOnce(mockFetchJson(makePublicProfile()))
+      .mockResolvedValueOnce(
+        mockFetchJson({ userId: "user-ada", status: "none" }),
+      )
+      .mockResolvedValueOnce(
+        mockFetchJson({ userId: "user-ada", status: "pending_sent" }),
+      )
+      .mockResolvedValueOnce(
+        mockFetchJson({ userId: "user-ada", status: "none" }),
+      );
+
+    const view1 = render(<PublicProfileView userId="user-ada" />);
+    const addBtn = await screen.findByRole("button", { name: /add friend/i });
+    fireEvent.click(addBtn);
+
+    expect(await screen.findByText("Request Sent")).toBeInTheDocument();
+    const cancelBtn = screen.getByRole("button", { name: /cancel request/i });
+    fireEvent.click(cancelBtn);
+
+    expect(
+      await screen.findByRole("button", { name: /add friend/i }),
+    ).toBeInTheDocument();
+    view1.unmount();
+
+    // Signed-in visitor with pending_received: Accept Friend -> Friends -> Remove Friend
+    fetchMock.mockReset();
+    fetchMock
+      .mockResolvedValueOnce(mockFetchJson(makePublicProfile()))
+      .mockResolvedValueOnce(
+        mockFetchJson({ userId: "user-ada", status: "pending_received" }),
+      )
+      .mockResolvedValueOnce(
+        mockFetchJson({ userId: "user-ada", status: "accepted" }),
+      )
+      .mockResolvedValueOnce(
+        mockFetchJson({ userId: "user-ada", status: "none" }),
+      );
+
+    render(<PublicProfileView userId="user-ada" />);
+    const acceptBtn = await screen.findByRole("button", {
+      name: /accept friend/i,
+    });
+    fireEvent.click(acceptBtn);
+
+    expect(await screen.findByText("Friends")).toBeInTheDocument();
+    const removeBtn = screen.getByRole("button", { name: /remove friend/i });
+    fireEvent.click(removeBtn);
+
+    expect(
+      await screen.findByRole("button", { name: /add friend/i }),
+    ).toBeInTheDocument();
+  });
 });

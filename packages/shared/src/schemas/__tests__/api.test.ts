@@ -5,6 +5,14 @@ import {
   DEFAULT_VISUAL_SETTINGS,
 } from "../settings";
 import {
+  FriendRelationshipResponseSchema,
+  FriendRelationshipStatusSchema,
+  FriendRequestCreateSchema,
+  FriendRequestDtoSchema,
+  FriendRequestUpdateSchema,
+  FriendsListResponseSchema,
+  FriendshipStatusSchema,
+  FriendSummaryDtoSchema,
   LeaderboardEntryDtoSchema,
   LeaderboardQuerySchema,
   LeaderboardResponseSchema,
@@ -500,5 +508,63 @@ describe("Phase 2 API Schemas", () => {
         players: [searchResult],
       }),
     ).toBeDefined();
+  });
+
+  it("validates friend request, relationship, and list DTO schemas with zero PII fields", () => {
+    expect(FriendshipStatusSchema.parse("pending")).toBe("pending");
+    expect(FriendshipStatusSchema.parse("accepted")).toBe("accepted");
+    expect(FriendRelationshipStatusSchema.parse("pending_sent")).toBe(
+      "pending_sent",
+    );
+
+    expect(
+      FriendRequestCreateSchema.parse({ targetUserId: "user_abc-123" }),
+    ).toEqual({ targetUserId: "user_abc-123" });
+    expect(
+      FriendRequestCreateSchema.safeParse({ targetUserId: "a@b.com" }).success,
+    ).toBe(false);
+
+    expect(FriendRequestUpdateSchema.parse({ action: "accept" })).toEqual({
+      action: "accept",
+    });
+    expect(
+      FriendRequestUpdateSchema.safeParse({ action: "decline" }).success,
+    ).toBe(false);
+
+    const friend = FriendSummaryDtoSchema.parse({
+      userId: "user_2",
+      displayName: "MallardAce",
+      duck: DEFAULT_DUCK_COSMETICS,
+      profilePublic: false,
+      gamesPlayed: null,
+      avgWpmTenths: null,
+      bestWpmTenths: null,
+      since: "2026-12-09T12:00:00.000Z",
+    });
+    const reqDto = FriendRequestDtoSchema.parse({
+      userId: "user_3",
+      displayName: "QuackRunner",
+      duck: DEFAULT_DUCK_COSMETICS,
+      profilePublic: true,
+      createdAt: "2026-12-09T12:00:00.000Z",
+    });
+
+    expect("email" in FriendSummaryDtoSchema.shape).toBe(false);
+    expect("email" in FriendRequestDtoSchema.shape).toBe(false);
+
+    expect(
+      FriendsListResponseSchema.parse({
+        friends: [friend],
+        incoming: [reqDto],
+        outgoing: [],
+      }),
+    ).toBeDefined();
+
+    expect(
+      FriendRelationshipResponseSchema.parse({
+        userId: "user_2",
+        status: "accepted",
+      }),
+    ).toEqual({ userId: "user_2", status: "accepted" });
   });
 });

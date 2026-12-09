@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
+  FriendRelationshipResponseSchema,
   PublicPlayerProfileResponseSchema,
   resolveDuckCosmetics,
+  type FriendRelationshipStatus,
   type PersonalBestDto,
   type PublicPlayerProfileResponse,
   type PublicRecentMatchDto,
@@ -59,6 +61,10 @@ export function PublicProfileView({ userId }: PublicProfileViewProps) {
   const [reloadToken, setReloadToken] = useState<number>(0);
   const [copied, setCopied] = useState<boolean>(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [friendStatus, setFriendStatus] =
+    useState<FriendRelationshipStatus | null>(null);
+  const [isUpdatingFriend, setIsUpdatingFriend] = useState<boolean>(false);
+  const [friendError, setFriendError] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -133,6 +139,137 @@ export function PublicProfileView({ userId }: PublicProfileViewProps) {
       controller.abort();
     };
   }, [userId, reloadToken]);
+
+  const currentUserId = user?.id ?? null;
+  const loadedPlayerId = profile?.player.id ?? null;
+
+  useEffect(() => {
+    if (!currentUserId || !loadedPlayerId || currentUserId === loadedPlayerId) {
+      setFriendStatus(null);
+      setFriendError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setFriendError(null);
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/friends/${encodeURIComponent(loadedPlayerId)}`,
+          { signal: controller.signal },
+        );
+        if (!response.ok || controller.signal.aborted) {
+          return;
+        }
+        const json: unknown = await response.json();
+        if (controller.signal.aborted) {
+          return;
+        }
+        const parsed = FriendRelationshipResponseSchema.safeParse(json);
+        if (parsed.success) {
+          setFriendStatus(parsed.data.status);
+        }
+      } catch {
+        // Non-critical relationship check falls back cleanly.
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [currentUserId, loadedPlayerId]);
+
+  async function handleAddFriend() {
+    if (!profile || isUpdatingFriend) {
+      return;
+    }
+    setIsUpdatingFriend(true);
+    setFriendError(null);
+    try {
+      const response = await fetch("/api/friends", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: profile.player.id }),
+      });
+      if (!response.ok) {
+        let message = "Unable to send friend request right now.";
+        try {
+          const payload = (await response.json()) as { error?: unknown };
+          if (payload.error === "FRIENDS_LIMIT_REACHED") {
+            message = "Friends limit reached.";
+          } else if (payload.error === "PENDING_LIMIT_REACHED") {
+            message = "Too many pending outgoing requests.";
+          }
+        } catch {
+          // Keep default error message.
+        }
+        setFriendError(message);
+        return;
+      }
+      const json: unknown = await response.json().catch(() => null);
+      const parsed = FriendRelationshipResponseSchema.safeParse(json);
+      setFriendStatus(parsed.success ? parsed.data.status : "pending_sent");
+    } catch {
+      setFriendError("Network error while sending friend request.");
+    } finally {
+      setIsUpdatingFriend(false);
+    }
+  }
+
+  async function handleAcceptFriend() {
+    if (!profile || isUpdatingFriend) {
+      return;
+    }
+    setIsUpdatingFriend(true);
+    setFriendError(null);
+    try {
+      const response = await fetch(
+        `/api/friends/${encodeURIComponent(profile.player.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "accept" }),
+        },
+      );
+      if (!response.ok) {
+        setFriendError("Unable to accept friend request right now.");
+        return;
+      }
+      const json: unknown = await response.json().catch(() => null);
+      const parsed = FriendRelationshipResponseSchema.safeParse(json);
+      setFriendStatus(parsed.success ? parsed.data.status : "accepted");
+    } catch {
+      setFriendError("Network error while accepting friend request.");
+    } finally {
+      setIsUpdatingFriend(false);
+    }
+  }
+
+  async function handleRemoveOrCancelFriend() {
+    if (!profile || isUpdatingFriend) {
+      return;
+    }
+    setIsUpdatingFriend(true);
+    setFriendError(null);
+    try {
+      const response = await fetch(
+        `/api/friends/${encodeURIComponent(profile.player.id)}`,
+        {
+          method: "DELETE",
+        },
+      );
+      if (!response.ok) {
+        setFriendError("Unable to update friend status right now.");
+        return;
+      }
+      setFriendStatus("none");
+    } catch {
+      setFriendError("Network error while updating friend status.");
+    } finally {
+      setIsUpdatingFriend(false);
+    }
+  }
 
   async function handleCopyProfileLink() {
     if (!profile) {
@@ -286,6 +423,64 @@ export function PublicProfileView({ userId }: PublicProfileViewProps) {
             >
               Manage in Profile
             </Link>
+          ) : currentUserId && friendStatus !== null ? (
+            friendStatus === "none" ? (
+              <button
+                type="button"
+                disabled={isUpdatingFriend}
+                onClick={() => void handleAddFriend()}
+                className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                {isUpdatingFriend ? "Sending…" : "Add Friend"}
+              </button>
+            ) : friendStatus === "pending_sent" ? (
+              <>
+                <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--muted)]">
+                  Request Sent
+                </span>
+                <button
+                  type="button"
+                  disabled={isUpdatingFriend}
+                  onClick={() => void handleRemoveOrCancelFriend()}
+                  className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--error)]/50 hover:text-[var(--error)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  Cancel Request
+                </button>
+              </>
+            ) : friendStatus === "pending_received" ? (
+              <>
+                <button
+                  type="button"
+                  disabled={isUpdatingFriend}
+                  onClick={() => void handleAcceptFriend()}
+                  className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--bg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  Accept Friend
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingFriend}
+                  onClick={() => void handleRemoveOrCancelFriend()}
+                  className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--error)]/50 hover:text-[var(--error)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  Decline
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2.5 py-1 text-xs font-semibold text-[var(--accent)]">
+                  Friends
+                </span>
+                <button
+                  type="button"
+                  disabled={isUpdatingFriend}
+                  onClick={() => void handleRemoveOrCancelFriend()}
+                  className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--error)]/50 hover:text-[var(--error)] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--error)]"
+                >
+                  Remove Friend
+                </button>
+              </>
+            )
           ) : null}
           <button
             type="button"
@@ -296,6 +491,15 @@ export function PublicProfileView({ userId }: PublicProfileViewProps) {
           </button>
         </div>
       </section>
+
+      {friendError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--error)]/40 bg-[var(--error)]/10 px-3.5 py-2 text-xs text-[var(--error)]"
+        >
+          {friendError}
+        </p>
+      ) : null}
 
       {/* 2. Lifetime Stats Row */}
       <section

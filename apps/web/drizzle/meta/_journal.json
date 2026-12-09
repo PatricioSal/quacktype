@@ -43,6 +43,13 @@
       "when": 1796858808855,
       "tag": "0005_silky_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796859397772,
+      "tag": "0006_red_whirlwind",
+      "breakpoints": true
     }
   ]
 }

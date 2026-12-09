@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   PlayerSearchQuerySchema,
   PlayerSearchResponseSchema,
@@ -13,11 +20,15 @@ import { DuckAvatar } from "./DuckAvatar";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
+export interface PlayerSearchBarProps {
+  renderAction?: (player: PlayerSearchResultDto) => ReactNode;
+}
+
 /**
  * Search bar for discovering public QuackType player profiles by display name.
  * Performs zero fetches on mount and rejects invalid/email-like inputs client-side.
  */
-export function PlayerSearchBar() {
+export function PlayerSearchBar({ renderAction }: PlayerSearchBarProps = {}) {
   const inputId = useId();
   const [query, setQuery] = useState<string>("");
   const [results, setResults] = useState<PlayerSearchResultDto[] | null>(null);
@@ -269,10 +280,13 @@ export function PlayerSearchBar() {
             className="divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/30"
           >
             {results.map((player) => (
-              <li key={player.id}>
+              <li
+                key={player.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors hover:bg-[var(--surface-alt)]/70"
+              >
                 <Link
                   href={`/players/${encodeURIComponent(player.id)}`}
-                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors hover:bg-[var(--surface-alt)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                  className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
                     <DuckAvatar
@@ -297,6 +311,9 @@ export function PlayerSearchBar() {
                     </span>
                   </span>
                 </Link>
+                {renderAction ? (
+                  <div className="shrink-0">{renderAction(player)}</div>
+                ) : null}
               </li>
             ))}
           </ul>

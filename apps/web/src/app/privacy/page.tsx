@@ -122,7 +122,8 @@ export default function PrivacyPage() {
             >
               Settings
             </Link>
-            .
+            . Your friends list and friend requests remain private to your
+            account and are never listed publicly.
           </p>
         </section>
 
@@ -216,8 +217,9 @@ export default function PrivacyPage() {
             </Link>{" "}
             page. Self-service account deletion immediately and permanently
             removes your user account, active sessions, linked OAuth or password
-            credentials, synced preferences, lifetime stats, public leaderboard
-            entries, and match history via cascading database deletion.
+            credentials, synced preferences, friends and friend requests,
+            lifetime stats, public leaderboard entries, and match history via
+            cascading database deletion.
           </p>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
             For any privacy questions or data requests, contact{" "}

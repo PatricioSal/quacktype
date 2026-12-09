@@ -261,3 +261,62 @@ export const PlayerSearchResponseSchema = z.object({
   players: z.array(PlayerSearchResultDtoSchema),
 });
 export type PlayerSearchResponse = z.infer<typeof PlayerSearchResponseSchema>;
+
+export const FriendshipStatusSchema = z.enum(["pending", "accepted"]);
+export type FriendshipStatus = z.infer<typeof FriendshipStatusSchema>;
+
+export const FriendRelationshipStatusSchema = z.enum([
+  "none",
+  "pending_sent",
+  "pending_received",
+  "accepted",
+]);
+export type FriendRelationshipStatus = z.infer<
+  typeof FriendRelationshipStatusSchema
+>;
+
+export const FriendRequestCreateSchema = z.object({
+  targetUserId: PublicPlayerIdSchema,
+});
+export type FriendRequestCreate = z.infer<typeof FriendRequestCreateSchema>;
+
+export const FriendRequestUpdateSchema = z.object({
+  action: z.literal("accept"),
+});
+export type FriendRequestUpdate = z.infer<typeof FriendRequestUpdateSchema>;
+
+export const FriendSummaryDtoSchema = z.object({
+  userId: z.string().min(1),
+  displayName: z.string().min(1),
+  duck: DuckCosmeticsSchema,
+  profilePublic: z.boolean(),
+  gamesPlayed: z.number().int().nonnegative().nullable(),
+  avgWpmTenths: z.number().int().nonnegative().nullable(),
+  bestWpmTenths: z.number().int().nonnegative().nullable(),
+  since: z.string(),
+});
+export type FriendSummaryDto = z.infer<typeof FriendSummaryDtoSchema>;
+
+export const FriendRequestDtoSchema = z.object({
+  userId: z.string().min(1),
+  displayName: z.string().min(1),
+  duck: DuckCosmeticsSchema,
+  profilePublic: z.boolean(),
+  createdAt: z.string(),
+});
+export type FriendRequestDto = z.infer<typeof FriendRequestDtoSchema>;
+
+export const FriendsListResponseSchema = z.object({
+  friends: z.array(FriendSummaryDtoSchema),
+  incoming: z.array(FriendRequestDtoSchema),
+  outgoing: z.array(FriendRequestDtoSchema),
+});
+export type FriendsListResponse = z.infer<typeof FriendsListResponseSchema>;
+
+export const FriendRelationshipResponseSchema = z.object({
+  userId: z.string().min(1),
+  status: FriendRelationshipStatusSchema,
+});
+export type FriendRelationshipResponse = z.infer<
+  typeof FriendRelationshipResponseSchema
+>;
