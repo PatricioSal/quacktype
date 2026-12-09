@@ -112,6 +112,7 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
         new Request("http://localhost:3000/api/profile", { method: "GET" }),
       );
       expect(routeRes.status).toBe(401);
+      expect(routeRes.headers.get("cache-control")).toBe("no-store");
       expect(await routeRes.json()).toEqual({ error: "UNAUTHORIZED" });
     } finally {
       if (originalDbUrl === undefined) {

@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { assertSameOrigin, extractClientIp } from "../request-guards";
+import {
+  assertSameOrigin,
+  extractClientIp,
+  jsonNoStore,
+  resolveServiceSecret,
+} from "../request-guards";
 
 describe("assertSameOrigin", () => {
   it("allows requests when Origin host matches request Host", () => {
@@ -137,5 +142,25 @@ describe("extractClientIp", () => {
     ).toBe("203.0.113.9");
 
     expect(extractClientIp(new Headers())).toBe("unknown");
+  });
+});
+
+describe("resolveServiceSecret & jsonNoStore", () => {
+  it("rejects secrets shorter than 32 chars outside test environments and sets Cache-Control: no-store", async () => {
+    expect(resolveServiceSecret("  ", "production")).toBeNull();
+    expect(
+      resolveServiceSecret("short-secret-31-chars-123456789", "production"),
+    ).toBeNull();
+    expect(resolveServiceSecret("a".repeat(32), "production")).toBe(
+      "a".repeat(32),
+    );
+    expect(resolveServiceSecret("  short-in-test  ", "test")).toBe(
+      "short-in-test",
+    );
+
+    const res = jsonNoStore({ ok: true }, { status: 201 });
+    expect(res.status).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    await expect(res.json()).resolves.toEqual({ ok: true });
   });
 });

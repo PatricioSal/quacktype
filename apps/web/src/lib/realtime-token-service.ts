@@ -4,6 +4,7 @@ import {
   type RealtimeTokenResponse,
 } from "@typing-game/shared";
 import { resolveDisplayName } from "./display-name";
+import { resolveServiceSecret } from "./request-guards";
 import type { AuthenticatedUser } from "./session";
 
 export type RealtimeJwtEnv = Readonly<Record<string, string | undefined>>;
@@ -24,8 +25,10 @@ export type RealtimeTokenServiceResult =
 export function getRealtimeJwtSecret(
   env: RealtimeJwtEnv = process.env,
 ): string | null {
-  const secret = env.REALTIME_JWT_SECRET?.trim();
-  return secret ? secret : null;
+  return resolveServiceSecret(
+    env.REALTIME_JWT_SECRET,
+    env.NODE_ENV ?? process.env.NODE_ENV,
+  );
 }
 
 /**
@@ -38,7 +41,7 @@ export async function handleRealtimeTokenRequest(
     return { status: 401, body: { error: "UNAUTHORIZED" } };
   }
 
-  const jwtSecret = deps.jwtSecret?.trim();
+  const jwtSecret = resolveServiceSecret(deps.jwtSecret);
   if (!jwtSecret) {
     return { status: 503, body: { error: "REALTIME_AUTH_NOT_CONFIGURED" } };
   }

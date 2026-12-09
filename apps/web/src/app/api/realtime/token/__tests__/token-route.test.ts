@@ -64,6 +64,19 @@ describe("getRealtimeJwtSecret", () => {
     ).toBeNull();
 
     expect(getRealtimeJwtSecret({})).toBeNull();
+
+    expect(
+      getRealtimeJwtSecret({
+        NODE_ENV: "production",
+        REALTIME_JWT_SECRET: "short-secret-31-chars-123456789",
+      }),
+    ).toBeNull();
+    expect(
+      getRealtimeJwtSecret({
+        NODE_ENV: "production",
+        REALTIME_JWT_SECRET: "b".repeat(32),
+      }),
+    ).toBe("b".repeat(32));
   });
 });
 

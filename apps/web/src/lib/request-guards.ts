@@ -6,6 +6,41 @@ export const TRUSTED_IP_HEADERS = [
   "x-forwarded-for",
 ] as const;
 
+export const MIN_SERVICE_SECRET_LENGTH = 32;
+
+/**
+ * Normalizes a service secret and rejects values shorter than 32 characters
+ * outside test environments.
+ */
+export function resolveServiceSecret(
+  rawSecret: string | null | undefined,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+): string | null {
+  const trimmed = rawSecret?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (
+    nodeEnv?.trim() !== "test" &&
+    trimmed.length < MIN_SERVICE_SECRET_LENGTH
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * Returns a JSON response with `Cache-Control: no-store` merged into headers.
+ */
+export function jsonNoStore(body: unknown, init?: ResponseInit): NextResponse {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
+}
+
 function forbiddenOriginResponse(): Response {
   return NextResponse.json(
     { error: "FORBIDDEN_ORIGIN" },
@@ -107,7 +142,7 @@ export async function parseJsonBody(
   } catch {
     return {
       ok: false,
-      response: NextResponse.json({ error: "INVALID_JSON" }, { status: 400 }),
+      response: jsonNoStore({ error: "INVALID_JSON" }, { status: 400 }),
     };
   }
 }

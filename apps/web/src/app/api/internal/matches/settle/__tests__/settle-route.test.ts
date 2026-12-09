@@ -156,6 +156,19 @@ describe("getInternalSettlementSecret", () => {
     ).toBeNull();
 
     expect(getInternalSettlementSecret({})).toBeNull();
+
+    expect(
+      getInternalSettlementSecret({
+        NODE_ENV: "production",
+        INTERNAL_SETTLEMENT_SECRET: "short-secret-31-chars-123456789",
+      }),
+    ).toBeNull();
+    expect(
+      getInternalSettlementSecret({
+        NODE_ENV: "production",
+        INTERNAL_SETTLEMENT_SECRET: "a".repeat(32),
+      }),
+    ).toBe("a".repeat(32));
   });
 });
 
@@ -667,6 +680,19 @@ describe("Internal multiplayer settlement service (PGlite real Postgres)", () =>
       .where(eq(userStats.userId, "user-alice"));
     expect(aliceStats?.gamesPlayed).toBe(1);
     expect(aliceStats?.multiplayerWins).toBe(0);
+
+    const [bobMatch] = await db
+      .select()
+      .from(recentMatches)
+      .where(eq(recentMatches.id, "mp-implausible-1:user-bob"));
+    expect(bobMatch?.placement).toBe(1);
+
+    const [bobStats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-bob"));
+    expect(bobStats?.gamesPlayed).toBe(1);
+    expect(bobStats?.multiplayerWins).toBe(1);
 
     const pbs = await db.select().from(leaderboardEntries);
     expect(pbs).toHaveLength(1);

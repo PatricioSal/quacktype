@@ -32,6 +32,11 @@ describe("format helpers", () => {
       "medium",
       "hard",
     ]);
+    expect(DIFFICULTY_OPTIONS.map((item) => item.hint)).toEqual([
+      "30 words",
+      "45 words",
+      "Passage",
+    ]);
     expect(MODE_OPTIONS.map((item) => item.id)).toEqual([
       "single",
       "multiplayer",

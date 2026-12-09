@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type {
-  CompletedSprint,
-  LayoutConfig,
-  RoomPlayerState,
-  RoomSnapshot,
+import {
+  MAX_PLAUSIBLE_WPM_TENTHS,
+  type CompletedSprint,
+  type LayoutConfig,
+  type RoomPlayerState,
+  type RoomSnapshot,
 } from "@typing-game/shared";
 import { WpmSparkline } from "./WpmSparkline";
 
@@ -231,12 +232,18 @@ export function MultiplayerPodium({
                     <td className="px-3.5 py-3">
                       <span
                         className={
-                          player.status === "dnf"
+                          player.status === "dnf" ||
+                          (player.status === "finished" &&
+                            player.wpmTenths > MAX_PLAUSIBLE_WPM_TENTHS)
                             ? "font-medium text-[var(--error)]"
                             : "text-[var(--muted)]"
                         }
                       >
-                        {player.status === "dnf" ? "DNF" : "Finished"}
+                        {player.status === "dnf"
+                          ? "DNF"
+                          : player.wpmTenths > MAX_PLAUSIBLE_WPM_TENTHS
+                            ? "Flagged (implausible)"
+                            : "Finished"}
                       </span>
                     </td>
                   </tr>

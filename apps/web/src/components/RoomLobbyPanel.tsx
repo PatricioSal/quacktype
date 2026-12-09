@@ -9,6 +9,7 @@ import {
   type RoomPlayerState,
   type RoomSnapshot,
 } from "@typing-game/shared";
+import { DIFFICULTY_OPTIONS } from "@/lib/format";
 
 export interface RoomLobbyPanelProps {
   room: RoomSnapshot;
@@ -20,12 +21,6 @@ export interface RoomLobbyPanelProps {
   onStartMatch: () => void;
   onStartPacerMatch: (targetWpm: PacerBotSpeed) => void;
 }
-
-const DIFFICULTIES: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
 
 /**
  * Pre-race room waiting panel showing invite code, N / 4 roster,
@@ -199,7 +194,7 @@ export function RoomLobbyPanel({
                     aria-label="Room difficulty"
                     className="inline-flex w-full items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1"
                   >
-                    {DIFFICULTIES.map((tier) => {
+                    {DIFFICULTY_OPTIONS.map((tier) => {
                       const isSelected = room.difficulty === tier.id;
                       return (
                         <button

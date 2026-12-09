@@ -10,6 +10,7 @@ import { inArray } from "drizzle-orm";
 import type { AppDatabase } from "../db";
 import { users } from "../db/schema";
 import { settleMatchResult } from "../db/settlement";
+import { resolveServiceSecret } from "./request-guards";
 
 export type InternalSettlementEnv = Readonly<
   Record<string, string | undefined>
@@ -51,8 +52,10 @@ function isForeignKeyViolation(error: unknown): boolean {
 export function getInternalSettlementSecret(
   env: InternalSettlementEnv = process.env,
 ): string | null {
-  const secret = env.INTERNAL_SETTLEMENT_SECRET?.trim();
-  return secret ? secret : null;
+  return resolveServiceSecret(
+    env.INTERNAL_SETTLEMENT_SECRET,
+    env.NODE_ENV ?? process.env.NODE_ENV,
+  );
 }
 
 /**
@@ -62,7 +65,7 @@ export async function handleMultiplayerSettlement(
   input: MultiplayerSettlementInput,
   deps: MultiplayerSettlementDeps,
 ): Promise<MultiplayerSettlementServiceResult> {
-  const settlementSecret = deps.settlementSecret?.trim();
+  const settlementSecret = resolveServiceSecret(deps.settlementSecret);
   if (!settlementSecret) {
     return { status: 503, body: { error: "SETTLEMENT_NOT_CONFIGURED" } };
   }
@@ -115,6 +118,19 @@ export async function handleMultiplayerSettlement(
   for (const player of payload.results) {
     const flagged = player.wpmTenths > MAX_PLAUSIBLE_WPM_TENTHS;
     const flagReason = flagged ? "IMPLAUSIBLE_WPM" : null;
+    const flaggedAheadCount =
+      !flagged && player.placement !== null
+        ? payload.results.filter(
+            (other) =>
+              other.wpmTenths > MAX_PLAUSIBLE_WPM_TENTHS &&
+              other.placement !== null &&
+              other.placement < player.placement!,
+          ).length
+        : 0;
+    const effectivePlacement =
+      player.placement !== null
+        ? Math.max(1, player.placement - flaggedAheadCount)
+        : null;
     const isRanked =
       payload.humanPlayerCount >= 2 &&
       !payload.pacerBotEnabled &&
@@ -147,7 +163,7 @@ export async function handleMultiplayerSettlement(
         accuracyBps: player.accuracyBps,
         durationMs: player.durationMs,
         wordsTyped: player.wordsTyped,
-        placement: player.placement,
+        placement: effectivePlacement,
         playerCount: totalPlayerCount,
         flagged,
         flagReason,

@@ -219,6 +219,7 @@ describe("Custom API route guards, rate limits, and error boundaries", () => {
         }),
       );
       expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
     }
 
     const start429 = await singleplayerStartRoutePost(
@@ -323,11 +324,13 @@ describe("Custom API route guards, rate limits, and error boundaries", () => {
         }),
       );
       expect(prefRes.status).toBe(200);
+      expect(prefRes.headers.get("cache-control")).toBe("no-store");
 
       const profRes = await profileRouteGet(
         new Request("http://localhost:3000/api/profile", { method: "GET" }),
       );
       expect(profRes.status).toBe(200);
+      expect(profRes.headers.get("cache-control")).toBe("no-store");
 
       const lbRes = await leaderboardRouteGet(
         new Request("http://localhost:3000/api/leaderboard", {

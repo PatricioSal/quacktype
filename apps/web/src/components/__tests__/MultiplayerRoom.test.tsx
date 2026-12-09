@@ -714,7 +714,20 @@ describe("MultiplayerRoom", () => {
 
     const promptEl = screen.getByLabelText("Typing prompt");
     const word2 = promptEl.querySelector('[data-word-index="2"]');
-    expect(word2?.querySelector('[data-rival-cursor="guest:rival-1"]')).not.toBeNull();
+    const rivalCursor = word2?.querySelector(
+      '[data-rival-cursor="guest:rival-1"]',
+    ) as HTMLElement | null;
+    expect(rivalCursor).not.toBeNull();
+
+    const rivalTrackBar = raceTrack.querySelector(
+      '[data-racer-id="guest:rival-1"] [role="progressbar"] > div',
+    ) as HTMLElement | null;
+    expect(rivalTrackBar).not.toBeNull();
+    expect(rivalCursor?.style.backgroundColor).toBe("rgb(167, 139, 250)");
+    expect(rivalCursor?.style.backgroundColor).toBe(
+      rivalTrackBar?.style.backgroundColor,
+    );
+
     // Ensure inline rival marker never pollutes word textContent (Playwright compatibility).
     expect(word2?.textContent).toBe(expectedPrompt.words[2]);
 
@@ -1413,5 +1426,68 @@ describe("MultiplayerRoom", () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
     expect(sockets).toHaveLength(4);
+  });
+
+  it("visibly flags implausible finishers (>2600 WPM) on MultiplayerPodium while ranking legitimate finisher #1", () => {
+    const { sockets } = renderRoom("AB2C3D");
+    const ws = sockets[0]!;
+
+    const legitimateSelf = makePlayer({
+      playerId: "guest:legit",
+      displayName: "LegitTyper",
+      isHost: true,
+    });
+    const implausibleRival = makePlayer({
+      playerId: "guest:cheater",
+      displayName: "SpeedHack",
+      isHost: false,
+    });
+
+    act(() => {
+      ws.simulateOpen();
+      ws.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({
+          visibility: "public",
+          players: [legitimateSelf, implausibleRival],
+          selfPlayerId: legitimateSelf.playerId,
+          isRanked: true,
+        }),
+      });
+      ws.simulateMessage({
+        type: "race_finished",
+        matchId: "match-flagged-podium",
+        isRanked: true,
+        podiumEndsAt: Date.now() + 15_000,
+        results: [
+          {
+            ...legitimateSelf,
+            status: "finished",
+            placement: 1,
+            wpmTenths: 1050,
+            accuracyBps: 9850,
+            durationMs: 14_000,
+          },
+          {
+            ...implausibleRival,
+            status: "finished",
+            placement: 2,
+            wpmTenths: 3200,
+            accuracyBps: 10_000,
+            durationMs: 500,
+          },
+        ],
+      });
+    });
+
+    const podium = screen.getByTestId("multiplayer-podium");
+    const rows = within(podium).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("1st");
+    expect(rows[0]).toHaveTextContent("LegitTyper");
+    expect(rows[0]).toHaveTextContent("Finished");
+    expect(rows[1]).toHaveTextContent("2nd");
+    expect(rows[1]).toHaveTextContent("SpeedHack");
+    expect(rows[1]).toHaveTextContent("Flagged (implausible)");
   });
 });

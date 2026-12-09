@@ -9,6 +9,7 @@ import {
   type Difficulty,
   type LayoutConfig,
 } from "@typing-game/shared";
+import { DIFFICULTY_OPTIONS, getDifficultyLabel } from "@/lib/format";
 import { WpmSparkline } from "./WpmSparkline";
 
 export interface MatchSettlementStatus {
@@ -27,12 +28,6 @@ export interface MatchResultsProps {
   ref?: Ref<HTMLElement>;
 }
 
-const DIFFICULTY_OPTIONS: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
-
 function formatEligibilityLabel(metrics: ComputedMetrics): string {
   if (metrics.isLeaderboardEligible) {
     return "Ranked Eligible";
@@ -47,13 +42,6 @@ function formatEligibilityLabel(metrics: ComputedMetrics): string {
   }
 
   return reasons.length > 0 ? `Unranked (${reasons.join(", ")})` : "Unranked";
-}
-
-function getDifficultyLabel(difficulty: Difficulty): string {
-  return (
-    DIFFICULTY_OPTIONS.find((item) => item.id === difficulty)?.label ??
-    difficulty
-  );
 }
 
 /**

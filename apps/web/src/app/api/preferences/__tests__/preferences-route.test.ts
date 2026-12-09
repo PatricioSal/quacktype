@@ -150,6 +150,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
         new Request("http://localhost:3000/api/preferences", { method: "GET" }),
       );
       expect(routeGet.status).toBe(401);
+      expect(routeGet.headers.get("cache-control")).toBe("no-store");
       expect(await routeGet.json()).toEqual({ error: "UNAUTHORIZED" });
 
       const routePut = await preferencesRoutePut(
@@ -160,6 +161,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
         }),
       );
       expect(routePut.status).toBe(401);
+      expect(routePut.headers.get("cache-control")).toBe("no-store");
       expect(await routePut.json()).toEqual({ error: "UNAUTHORIZED" });
     } finally {
       if (originalDbUrl === undefined) {

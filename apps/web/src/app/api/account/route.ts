@@ -1,9 +1,8 @@
-import { NextResponse } from "next/server";
 import { getDb, hasDatabaseUrl } from "@/db";
 import { handleDeleteAccount } from "@/lib/account-service";
 import { getExpiredSessionCookieHeaders } from "@/lib/auth";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { assertSameOrigin, parseJsonBody } from "@/lib/request-guards";
+import { assertSameOrigin, jsonNoStore, parseJsonBody } from "@/lib/request-guards";
 import { withRouteErrorBoundary } from "@/lib/route-boundary";
 import { getServerSession } from "@/lib/session";
 
@@ -18,7 +17,7 @@ export const DELETE = withRouteErrorBoundary(async (request: Request) => {
 
   const session = await getServerSession(request.headers);
   if (!session) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    return jsonNoStore({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
   const db = hasDatabaseUrl() ? getDb() : null;
@@ -52,7 +51,7 @@ export const DELETE = withRouteErrorBoundary(async (request: Request) => {
     confirmation,
   });
 
-  const response = NextResponse.json(result.body, { status: result.status });
+  const response = jsonNoStore(result.body, { status: result.status });
   if (result.status === 200) {
     for (const cookieHeader of getExpiredSessionCookieHeaders()) {
       response.headers.append("Set-Cookie", cookieHeader);

@@ -13,8 +13,7 @@ import {
   SinglePlayerStartResponseSchema,
   applyKeystroke,
   buildCompletedSprint,
-  buildWpmBuckets,
-  calculateMetrics,
+  computeLiveSprintStats,
   createTypingState,
   generatePrompt,
   recordPasteBlocked,
@@ -29,6 +28,7 @@ import { LiveHud } from "./LiveHud";
 import { MatchResults, type MatchSettlementStatus } from "./MatchResults";
 import { BOX_WIDTH_CLASS, TypingPrompt } from "./TypingPrompt";
 import { useAuthSession } from "../lib/auth-client";
+import { DIFFICULTY_OPTIONS } from "../lib/format";
 import { playKeyClick } from "../lib/sound";
 
 export interface TypingArenaProps {
@@ -38,12 +38,6 @@ export interface TypingArenaProps {
 }
 
 const DEFAULT_INITIAL_SEED = 104729;
-
-const DIFFICULTIES: readonly { id: Difficulty; label: string; hint: string }[] = [
-  { id: "easy", label: "Easy", hint: "30 words" },
-  { id: "medium", label: "Medium", hint: "45 words" },
-  { id: "hard", label: "Hard", hint: "Passage" },
-];
 
 // Refresh signed start tokens before they approach the server's 24h TTL.
 const STALE_START_TOKEN_MS = 23 * 60 * 60 * 1000;
@@ -631,79 +625,19 @@ export function TypingArena({
     [clearActiveInterval, onComplete, visual.soundEnabled],
   );
 
-  const liveStats = useMemo(() => {
-    if (typingState.status === "finished" && completedSprint) {
-      return {
-        wpm: completedSprint.metrics.wpmTenths / 10,
-        accuracyPercent: completedSprint.metrics.accuracyBps / 100,
-        progressPercent: 100,
-        elapsedSec: Math.floor(completedSprint.elapsedMs / 1000),
-        bucketCount: completedSprint.buckets.length,
-      };
-    }
-
-    if (typingState.status === "idle" || typingState.startedAtMs === null) {
-      return {
-        wpm: 0,
-        accuracyPercent: 100,
-        progressPercent: 0,
-        elapsedSec: 0,
-        bucketCount: 0,
-      };
-    }
-
-    const lastKeystrokeMs =
-      typingState.keystrokeTimestampsMs[
-        typingState.keystrokeTimestampsMs.length - 1
-      ] ?? typingState.startedAtMs;
-    const effectiveNowMs = Math.max(
-      tickNowMs ?? typingState.startedAtMs,
-      lastKeystrokeMs,
-    );
-    const elapsedMs = Math.max(0, effectiveNowMs - typingState.startedAtMs);
-    const elapsedSec = Math.floor(elapsedMs / 1000);
-
-    const computed = calculateMetrics({
-      correctChars: typingState.correctChars,
-      totalTypedChars: typingState.totalTypedChars,
-      correctKeystrokes: typingState.correctKeystrokes,
-      totalKeystrokes: typingState.totalKeystrokes,
-      elapsedMs,
-    });
-
-    const buckets = buildWpmBuckets(typingState, effectiveNowMs);
-
-    const activeTargetLength = Math.max(
-      1,
-      (typingState.words[typingState.currentWordIndex] ?? "").length,
-    );
-    const partialWordProgress = Math.min(
-      1,
-      typingState.currentInput.length / activeTargetLength,
-    );
-    const progressPercent =
-      typingState.words.length === 0
-        ? 0
-        : Math.min(
-            99,
-            Math.round(
-              ((typingState.currentWordIndex + partialWordProgress) /
-                typingState.words.length) *
-                100,
-            ),
-          );
-
-    return {
-      wpm: elapsedMs < 250 ? 0 : computed.wpmTenths / 10,
-      accuracyPercent: computed.accuracyBps / 100,
-      progressPercent,
-      elapsedSec,
-      bucketCount: buckets.length,
-    };
-  }, [completedSprint, tickNowMs, typingState]);
+  const liveStats = useMemo(
+    () =>
+      computeLiveSprintStats({
+        state: typingState,
+        completedSprint,
+        tickNowMs,
+      }),
+    [completedSprint, tickNowMs, typingState],
+  );
 
   const activeDifficultyMeta =
-    DIFFICULTIES.find((item) => item.id === difficulty) ?? DIFFICULTIES[0]!;
+    DIFFICULTY_OPTIONS.find((item) => item.id === difficulty) ??
+    DIFFICULTY_OPTIONS[0]!;
   const isFinished =
     typingState.status === "finished" && completedSprint !== null;
   const wordCountLabel = `${typingState.words.length} words`;
@@ -739,7 +673,6 @@ export function TypingArena({
       data-caret-style={visual.caretStyle}
       data-smooth-caret={String(visual.smoothCaret)}
       data-paste-blocked-count={typingState.pasteBlockedCount}
-      data-bucket-count={liveStats.bucketCount}
       data-session-status={signedSessionStatus}
       className={`mx-auto flex w-full flex-col gap-6 ${BOX_WIDTH_CLASS[activeLayout.typingBoxWidth]}`}
     >
@@ -750,7 +683,7 @@ export function TypingArena({
             aria-label="Difficulty"
             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1"
           >
-            {DIFFICULTIES.map((tier) => {
+            {DIFFICULTY_OPTIONS.map((tier) => {
               const isSelected = difficulty === tier.id;
               return (
                 <button

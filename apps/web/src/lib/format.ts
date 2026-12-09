@@ -1,9 +1,13 @@
 import type { Difficulty, MatchMode } from "@typing-game/shared";
 
-export const DIFFICULTY_OPTIONS: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
+export const DIFFICULTY_OPTIONS: readonly {
+  id: Difficulty;
+  label: string;
+  hint: string;
+}[] = [
+  { id: "easy", label: "Easy", hint: "30 words" },
+  { id: "medium", label: "Medium", hint: "45 words" },
+  { id: "hard", label: "Hard", hint: "Passage" },
 ];
 
 export const MODE_OPTIONS: readonly { id: MatchMode; label: string }[] = [

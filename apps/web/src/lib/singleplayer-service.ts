@@ -17,6 +17,7 @@ import {
 } from "@typing-game/shared";
 import type { AppDatabase } from "../db";
 import { settleMatchResult } from "../db/settlement";
+import { resolveServiceSecret } from "./request-guards";
 import type { AuthenticatedUser } from "./session";
 
 export const SINGLEPLAYER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -60,8 +61,10 @@ export type SinglePlayerSigningEnv = Readonly<
 export function getSinglePlayerSigningSecret(
   env: SinglePlayerSigningEnv = process.env,
 ): string | null {
-  const dedicated = env.SINGLEPLAYER_SIGNING_SECRET?.trim();
-  return dedicated ? dedicated : null;
+  return resolveServiceSecret(
+    env.SINGLEPLAYER_SIGNING_SECRET,
+    env.NODE_ENV ?? process.env.NODE_ENV,
+  );
 }
 
 function defaultGenerateSeed(): number {
@@ -83,7 +86,7 @@ export async function handleSinglePlayerStart(
     return { status: 400, body: { error: "INVALID_REQUEST" } };
   }
 
-  const signingSecret = deps.signingSecret?.trim();
+  const signingSecret = resolveServiceSecret(deps.signingSecret);
   if (!signingSecret) {
     return { status: 503, body: { error: "SIGNING_NOT_CONFIGURED" } };
   }
@@ -131,7 +134,7 @@ export async function handleSinglePlayerBegin(
     return { status: 400, body: { error: "INVALID_REQUEST" } };
   }
 
-  const signingSecret = deps.signingSecret?.trim();
+  const signingSecret = resolveServiceSecret(deps.signingSecret);
   if (!signingSecret) {
     return { status: 503, body: { error: "SIGNING_NOT_CONFIGURED" } };
   }
@@ -189,7 +192,7 @@ export async function handleSinglePlayerFinish(
     return { status: 400, body: { error: "INVALID_REQUEST" } };
   }
 
-  const signingSecret = deps.signingSecret?.trim();
+  const signingSecret = resolveServiceSecret(deps.signingSecret);
   if (!signingSecret) {
     return { status: 503, body: { error: "SIGNING_NOT_CONFIGURED" } };
   }

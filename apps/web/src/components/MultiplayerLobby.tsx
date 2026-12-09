@@ -15,6 +15,7 @@ import {
   type Difficulty,
   type PublicRoomSummary,
 } from "@typing-game/shared";
+import { DIFFICULTY_OPTIONS, getDifficultyLabel } from "@/lib/format";
 import {
   RealtimeClientError,
   createPrivateRoom,
@@ -29,22 +30,6 @@ export interface MultiplayerLobbyProps {
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
-
-const DIFFICULTIES: readonly {
-  id: Difficulty;
-  label: string;
-  hint: string;
-}[] = [
-  { id: "easy", label: "Easy", hint: "30 words" },
-  { id: "medium", label: "Medium", hint: "45 words" },
-  { id: "hard", label: "Hard", hint: "Passage" },
-];
-
-const DIFFICULTY_LABELS: Record<Difficulty, string> = {
-  easy: "Easy",
-  medium: "Medium",
-  hard: "Hard",
-};
 
 const ROOM_STATUS_LABELS: Record<PublicRoomSummary["status"], string> = {
   waiting: "Waiting",
@@ -300,7 +285,7 @@ export function MultiplayerLobby({
                 aria-label="Difficulty"
                 className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/60 p-1"
               >
-                {DIFFICULTIES.map((tier) => {
+                {DIFFICULTY_OPTIONS.map((tier) => {
                   const isSelected = difficulty === tier.id;
                   return (
                     <button
@@ -463,7 +448,7 @@ export function MultiplayerLobby({
                     {room.roomCode}
                   </span>
                   <span className="rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-2 py-0.5 text-xs font-medium text-[var(--muted)]">
-                    {DIFFICULTY_LABELS[room.difficulty]}
+                    {getDifficultyLabel(room.difficulty)}
                   </span>
                   <span className="text-xs tabular-nums text-[var(--text)]">
                     {room.playerCount} / {room.maxPlayers}

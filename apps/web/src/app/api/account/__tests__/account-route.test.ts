@@ -192,6 +192,7 @@ describe("DELETE /api/account route handler", () => {
     );
 
     expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     await expect(res.json()).resolves.toEqual({ error: "UNAUTHORIZED" });
     expect(res.headers.getSetCookie()).toEqual([]);
   });
@@ -211,6 +212,7 @@ describe("DELETE /api/account route handler", () => {
     );
 
     expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     await expect(res.json()).resolves.toEqual({ deleted: true });
 
     const setCookies = res.headers.getSetCookie();

@@ -11,11 +11,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type {
-  GeneratedPrompt,
-  LayoutConfig,
-  TypingState,
-  VisualSettings,
+import {
+  isPrintableCharacterKey,
+  type GeneratedPrompt,
+  type LayoutConfig,
+  type TypingState,
+  type VisualSettings,
 } from "@typing-game/shared";
 
 export const BOX_WIDTH_CLASS: Record<LayoutConfig["typingBoxWidth"], string> = {
@@ -24,17 +25,12 @@ export const BOX_WIDTH_CLASS: Record<LayoutConfig["typingBoxWidth"], string> = {
   wide: "max-w-6xl",
 };
 
-const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
-
 // Single zero-width sentinel character kept in the hidden input so mobile/IME
 // virtual keyboards still emit an input/change event when Backspace is pressed.
 export const INPUT_SENTINEL = "\u200B";
 
 function isHandledTypingKey(key: string): boolean {
-  if (key === "Backspace" || key === " ") {
-    return true;
-  }
-  return key.length === 1 && !CONTROL_CHAR_RE.test(key);
+  return key === "Backspace" || key === " " || isPrintableCharacterKey(key);
 }
 
 export interface TypingPromptProps {

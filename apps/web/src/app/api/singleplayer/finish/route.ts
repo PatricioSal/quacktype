@@ -1,7 +1,6 @@
-import { NextResponse } from "next/server";
 import { getDb, hasDatabaseUrl } from "@/db";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { assertSameOrigin, parseJsonBody } from "@/lib/request-guards";
+import { assertSameOrigin, jsonNoStore, parseJsonBody } from "@/lib/request-guards";
 import { withRouteErrorBoundary } from "@/lib/route-boundary";
 import { getServerSession } from "@/lib/session";
 import {
@@ -20,7 +19,7 @@ export const POST = withRouteErrorBoundary(async (request: Request) => {
 
   const session = await getServerSession(request.headers);
   if (!session) {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    return jsonNoStore({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
   const db = hasDatabaseUrl() ? getDb() : null;
@@ -45,5 +44,5 @@ export const POST = withRouteErrorBoundary(async (request: Request) => {
     signingSecret: getSinglePlayerSigningSecret(),
   });
 
-  return NextResponse.json(result.body, { status: result.status });
+  return jsonNoStore(result.body, { status: result.status });
 });

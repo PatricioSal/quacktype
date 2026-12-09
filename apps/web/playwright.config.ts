@@ -29,8 +29,8 @@ export default defineConfig({
     {
       command:
         `corepack pnpm --filter @typing-game/realtime exec wrangler dev --local --ip 127.0.0.1 --port ${REALTIME_PORT} ` +
-        "--var REALTIME_JWT_SECRET:e2e-jwt-secret " +
-        "--var INTERNAL_SETTLEMENT_SECRET:e2e-settlement-secret " +
+        "--var REALTIME_JWT_SECRET:e2e-realtime-jwt-secret-32-chars-min " +
+        "--var INTERNAL_SETTLEMENT_SECRET:e2e-settlement-secret-32-chars-minimum " +
         "--var REALTIME_ALLOWED_ORIGINS:http://127.0.0.1:3100 " +
         "--var COUNTDOWN_MS:1000 " +
         "--var PACER_TICK_MS:250",

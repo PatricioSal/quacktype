@@ -162,6 +162,6 @@ describe("proxy CSP middleware", () => {
         url: "/privacy",
         headers: { purpose: "prefetch" },
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

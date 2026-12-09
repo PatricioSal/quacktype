@@ -116,6 +116,19 @@ describe("getSinglePlayerSigningSecret", () => {
     ).toBeNull();
 
     expect(getSinglePlayerSigningSecret({})).toBeNull();
+
+    expect(
+      getSinglePlayerSigningSecret({
+        NODE_ENV: "production",
+        SINGLEPLAYER_SIGNING_SECRET: "short-secret-31-chars-123456789",
+      }),
+    ).toBeNull();
+    expect(
+      getSinglePlayerSigningSecret({
+        NODE_ENV: "production",
+        SINGLEPLAYER_SIGNING_SECRET: "c".repeat(32),
+      }),
+    ).toBe("c".repeat(32));
   });
 });
 
@@ -194,6 +207,7 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
         }),
       );
       expect(startResponse.status).toBe(401);
+      expect(startResponse.headers.get("cache-control")).toBe("no-store");
       expect(await startResponse.json()).toEqual({ error: "UNAUTHORIZED" });
 
       const beginResponse = await beginRoutePost(
@@ -204,6 +218,7 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
         }),
       );
       expect(beginResponse.status).toBe(401);
+      expect(beginResponse.headers.get("cache-control")).toBe("no-store");
       expect(await beginResponse.json()).toEqual({ error: "UNAUTHORIZED" });
 
       const finishResponse = await finishRoutePost(
@@ -214,6 +229,7 @@ describe("Single Player settlement API (PGlite real Postgres)", () => {
         }),
       );
       expect(finishResponse.status).toBe(401);
+      expect(finishResponse.headers.get("cache-control")).toBe("no-store");
       expect(await finishResponse.json()).toEqual({ error: "UNAUTHORIZED" });
     } finally {
       if (originalDbUrl === undefined) {

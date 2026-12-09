@@ -6,7 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyKeystroke,
   buildCompletedSprint,
+  buildWordStartOffsets,
   calculateMetrics,
+  computeLiveSprintStats,
+  computeTypingCharIndex,
   createTypingState,
   generatePrompt,
   recordPasteBlocked,
@@ -36,16 +39,6 @@ export interface MultiplayerRoomProps {
 
 const PROGRESS_THROTTLE_MS = 250;
 const MAX_PROGRESS_PER_SEC = 7;
-
-function buildWordStartOffsets(words: readonly string[]): number[] {
-  const offsets: number[] = [];
-  let cursor = 0;
-  for (let i = 0; i < words.length; i += 1) {
-    offsets.push(cursor);
-    cursor += (words[i]?.length ?? 0) + 1;
-  }
-  return offsets;
-}
 
 /**
  * Live 4-player Strict Word Lock race room connected to the room Durable Object over WebSockets.
@@ -310,13 +303,7 @@ export function MultiplayerRoom({
         recent.length < MAX_PROGRESS_PER_SEC &&
         (wordCompleted || timerTrigger)
       ) {
-        const currentWordStart = wordStartOffsets[next.currentWordIndex] ?? 0;
-        const currentWordLen =
-          next.words[next.currentWordIndex]?.length ?? 0;
-        const charIndex = Math.min(
-          activePrompt.text.length,
-          currentWordStart + Math.min(next.currentInput.length, currentWordLen),
-        );
+        const charIndex = computeTypingCharIndex(next, wordStartOffsets);
         const elapsedMs = Math.max(0, now - raceOrigin);
         const computed = calculateMetrics({
           correctChars: next.correctChars,
@@ -340,89 +327,17 @@ export function MultiplayerRoom({
     [roomRef, sendWsMessage, visual.soundEnabled, wordStartOffsets],
   );
 
-  const liveStats = useMemo(() => {
-    if (typingState.status === "finished" && completedSprint) {
-      return {
-        wpm: completedSprint.metrics.wpmTenths / 10,
-        wpmTenths: completedSprint.metrics.wpmTenths,
-        accuracyPercent: completedSprint.metrics.accuracyBps / 100,
-        accuracyBps: completedSprint.metrics.accuracyBps,
-        progressPercent: 100,
-        elapsedSec: Math.floor(completedSprint.elapsedMs / 1000),
-        charIndex: prompt?.text.length ?? 0,
-      };
-    }
-
-    const raceStartMs = localRaceStartMsRef.current ?? typingState.startedAtMs;
-    if (raceStartMs === null) {
-      return {
-        wpm: 0,
-        wpmTenths: 0,
-        accuracyPercent: 100,
-        accuracyBps: 10_000,
-        progressPercent: 0,
-        elapsedSec: 0,
-        charIndex: 0,
-      };
-    }
-
-    const lastKeystrokeMs =
-      typingState.keystrokeTimestampsMs[
-        typingState.keystrokeTimestampsMs.length - 1
-      ] ?? raceStartMs;
-    const effectiveNowMs = Math.max(tickNowMs ?? raceStartMs, lastKeystrokeMs);
-    const elapsedMs = Math.max(0, effectiveNowMs - raceStartMs);
-    const elapsedSec = Math.floor(elapsedMs / 1000);
-
-    const computed = calculateMetrics({
-      correctChars: typingState.correctChars,
-      totalTypedChars: typingState.totalTypedChars,
-      correctKeystrokes: typingState.correctKeystrokes,
-      totalKeystrokes: typingState.totalKeystrokes,
-      elapsedMs,
-    });
-
-    const activeTargetLength = Math.max(
-      1,
-      (typingState.words[typingState.currentWordIndex] ?? "").length,
-    );
-    const partialWordProgress = Math.min(
-      1,
-      typingState.currentInput.length / activeTargetLength,
-    );
-    const progressPercent =
-      typingState.words.length === 0
-        ? 0
-        : Math.min(
-            99,
-            Math.round(
-              ((typingState.currentWordIndex + partialWordProgress) /
-                typingState.words.length) *
-                100,
-            ),
-          );
-
-    const currentWordStart =
-      wordStartOffsets[typingState.currentWordIndex] ?? 0;
-    const currentWordLen =
-      typingState.words[typingState.currentWordIndex]?.length ?? 0;
-    const charIndex = Math.min(
-      prompt?.text.length ?? 0,
-      currentWordStart +
-        Math.min(typingState.currentInput.length, currentWordLen),
-    );
-
-    const visibleWpmTenths = elapsedMs < 250 ? 0 : computed.wpmTenths;
-    return {
-      wpm: visibleWpmTenths / 10,
-      wpmTenths: visibleWpmTenths,
-      accuracyPercent: computed.accuracyBps / 100,
-      accuracyBps: computed.accuracyBps,
-      progressPercent,
-      elapsedSec,
-      charIndex,
-    };
-  }, [completedSprint, prompt, tickNowMs, typingState, wordStartOffsets]);
+  const liveStats = useMemo(
+    () =>
+      computeLiveSprintStats({
+        state: typingState,
+        completedSprint,
+        tickNowMs,
+        raceStartMsOverride: localRaceStartMsRef.current,
+        wordStartOffsets,
+      }),
+    [completedSprint, tickNowMs, typingState, wordStartOffsets],
+  );
 
   // Overlay live local racer telemetry onto selfPlayer so RaceTrack shows smooth local updates
   // (the server excludes the sender socket when broadcasting player_progress).
@@ -561,7 +476,11 @@ export function MultiplayerRoom({
           title={`${rival.displayName} (${(rival.wpmTenths / 10).toFixed(0)} WPM)`}
           className="pointer-events-none absolute -left-[1px] -top-[0.1em] bottom-[0.1em] w-[2px] rounded-full opacity-80"
           style={{
-            backgroundColor: getRivalColor(room.players, rival.playerId),
+            backgroundColor: getRivalColor(
+              room.players,
+              rival.playerId,
+              room.selfPlayerId,
+            ),
           }}
         />
       ));
