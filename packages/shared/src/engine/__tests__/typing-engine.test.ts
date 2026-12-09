@@ -5,8 +5,12 @@ import {
   WpmBucketSchema,
   applyKeystroke,
   buildCompletedSprint,
+  buildWordStartOffsets,
   buildWpmBuckets,
+  computeLiveSprintStats,
+  computeTypingCharIndex,
   createTypingState,
+  isPrintableCharacterKey,
   recordPasteBlocked,
   type TypingState,
 } from "../../index";
@@ -337,5 +341,104 @@ describe("buildWpmBuckets & buildCompletedSprint", () => {
     const lastBucket = completed.buckets[completed.buckets.length - 1];
     expect(lastBucket).toBeDefined();
     expect(lastBucket!.wpmTenths).toBe(completed.metrics.wpmTenths);
+  });
+});
+
+describe("isPrintableCharacterKey, offsets, and computeLiveSprintStats", () => {
+  it("distinguishes printable non-space single characters from Space and control/named keys", () => {
+    expect(isPrintableCharacterKey("a")).toBe(true);
+    expect(isPrintableCharacterKey("Z")).toBe(true);
+    expect(isPrintableCharacterKey("!")).toBe(true);
+    expect(isPrintableCharacterKey(" ")).toBe(false);
+    expect(isPrintableCharacterKey("Backspace")).toBe(false);
+    expect(isPrintableCharacterKey("Enter")).toBe(false);
+    expect(isPrintableCharacterKey("\n")).toBe(false);
+    expect(isPrintableCharacterKey("\x7f")).toBe(false);
+    expect(isPrintableCharacterKey("")).toBe(false);
+  });
+
+  it("computes idle, active, raceStartMsOverride, and finished live sprint stats", () => {
+    const idle = createTypingState("hello world", "free_flow");
+    const offsets = buildWordStartOffsets(idle.words);
+    expect(offsets).toEqual([0, 6]);
+
+    // Idle singleplayer returns zeroed defaults
+    expect(
+      computeLiveSprintStats({
+        state: idle,
+        completedSprint: null,
+        tickNowMs: 1500,
+      }),
+    ).toEqual({
+      wpm: 0,
+      wpmTenths: 0,
+      accuracyPercent: 100,
+      accuracyBps: 10_000,
+      progressPercent: 0,
+      elapsedSec: 0,
+      charIndex: 0,
+    });
+
+    // Idle keystrokes suppressed for <250ms WPM warm-up; raceStartMsOverride clocks multiplayer elapsed time
+    const first = applyKeystroke(idle, { key: "h", timestampMs: 1000 });
+    expect(
+      computeLiveSprintStats({
+        state: first,
+        completedSprint: null,
+        tickNowMs: 1100,
+      }),
+    ).toMatchObject({
+      wpm: 0,
+      wpmTenths: 0,
+      elapsedSec: 0,
+      charIndex: 1,
+    });
+
+    const typedWord1 = typeSequence(
+      idle,
+      ["h", "e", "l", "l", "o", " ", "w", "o"],
+      2000,
+      250,
+    );
+    expect(computeTypingCharIndex(typedWord1)).toBe(8);
+    expect(computeTypingCharIndex(typedWord1, offsets)).toBe(8);
+
+    const active = computeLiveSprintStats({
+      state: typedWord1,
+      completedSprint: null,
+      tickNowMs: 5000,
+      raceStartMsOverride: 1000,
+      wordStartOffsets: offsets,
+    });
+    expect(active.elapsedSec).toBe(4);
+    expect(active.wpmTenths).toBeGreaterThan(0);
+    expect(active.wpm).toBe(active.wpmTenths / 10);
+    expect(active.accuracyBps).toBe(10_000);
+    expect(active.progressPercent).toBe(70);
+    expect(active.charIndex).toBe(8);
+
+    // Finished state reports completedSprint metrics and 100% progress
+    const finishedState = typeSequence(
+      typedWord1,
+      ["r", "l", "d"],
+      4000,
+      250,
+    );
+    const completed = buildCompletedSprint(finishedState, "easy", 42);
+    const finishedStats = computeLiveSprintStats({
+      state: finishedState,
+      completedSprint: completed,
+      tickNowMs: 9999,
+      wordStartOffsets: offsets,
+    });
+    expect(finishedStats).toEqual({
+      wpm: completed.metrics.wpmTenths / 10,
+      wpmTenths: completed.metrics.wpmTenths,
+      accuracyPercent: completed.metrics.accuracyBps / 100,
+      accuracyBps: completed.metrics.accuracyBps,
+      progressPercent: 100,
+      elapsedSec: Math.floor(completed.elapsedMs / 1000),
+      charIndex: "hello world".length,
+    });
   });
 });

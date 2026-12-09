@@ -1,17 +1,46 @@
 import { expect, test } from "@playwright/test";
 
+function parseCspDirectives(csp: string): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const part of csp.split(";")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const [name, ...values] = trimmed.split(/\s+/);
+    if (name) {
+      map.set(name, values);
+    }
+  }
+  return map;
+}
+
 test.describe("Production no-DB E2E smoke suite", () => {
   let pageErrors: Error[] = [];
+  let cspViolations: string[] = [];
 
   test.beforeEach(({ page }) => {
     pageErrors = [];
+    cspViolations = [];
     page.on("pageerror", (error) => {
       pageErrors.push(error);
+    });
+    page.on("console", (msg) => {
+      if (
+        msg.type() === "error" &&
+        /content security policy|refused to (?:connect|load|execute)/i.test(
+          msg.text(),
+        )
+      ) {
+        cspViolations.push(msg.text());
+      }
     });
   });
 
   test.afterEach(() => {
     expect(pageErrors, "Expected zero uncaught pageerror events").toEqual([]);
+    expect(
+      cspViolations,
+      "Expected zero CSP console violations",
+    ).toEqual([]);
   });
 
   test("1. Guest Solo Sprint & Restart (/)", async ({ page }) => {
@@ -331,17 +360,30 @@ test.describe("Production no-DB E2E smoke suite", () => {
   test("7. HTTP security headers are present on pages without CSP errors", async ({
     page,
   }) => {
-    const cspViolations: string[] = [];
+    const routeCspViolations: string[] = [];
     page.on("console", (msg) => {
       if (
         msg.type() === "error" &&
-        /content security policy/i.test(msg.text())
+        /content security policy|refused to (?:connect|load|execute)/i.test(
+          msg.text(),
+        )
       ) {
-        cspViolations.push(msg.text());
+        routeCspViolations.push(msg.text());
       }
     });
 
-    for (const route of ["/", "/profile"]) {
+    const seenNonces = new Set<string>();
+    const routes = [
+      "/",
+      "/profile",
+      "/settings",
+      "/leaderboard",
+      "/multiplayer",
+      "/privacy",
+      "/terms",
+    ];
+
+    for (const route of routes) {
       const response = await page.goto(route);
       expect(response).not.toBeNull();
       const headers = response!.headers();
@@ -357,15 +399,44 @@ test.describe("Production no-DB E2E smoke suite", () => {
       expect(headers["strict-transport-security"]).toBe(
         "max-age=31536000; includeSubDomains",
       );
-      expect(headers["content-security-policy"]).toContain(
-        "default-src 'self'",
+
+      const csp = headers["content-security-policy"];
+      expect(csp).toBeDefined();
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).not.toContain("'unsafe-eval'");
+
+      const directives = parseCspDirectives(csp!);
+      const scriptSrc = directives.get("script-src") ?? [];
+      expect(scriptSrc).toContain("'self'");
+      expect(scriptSrc).toContain("'strict-dynamic'");
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+
+      const nonceSource = scriptSrc.find((token) =>
+        /^'nonce-[A-Za-z0-9+/_-]+={0,2}'$/.test(token),
       );
-      expect(headers["content-security-policy"]).toContain(
-        "frame-ancestors 'none'",
-      );
-      expect(headers["content-security-policy"]).not.toContain("'unsafe-eval'");
+      expect(
+        nonceSource,
+        `Expected 'nonce-<random>' in script-src on ${route}`,
+      ).toBeDefined();
+      const nonce = nonceSource!.slice("'nonce-".length, -1);
+      seenNonces.add(nonce);
+
+      expect(directives.get("img-src")).toEqual([
+        "'self'",
+        "data:",
+        "https://avatars.githubusercontent.com",
+        "https://lh3.googleusercontent.com",
+      ]);
+
+      const html = await response!.text();
+      expect(
+        html,
+        `Expected server-rendered HTML on ${route} to attach request nonce to scripts`,
+      ).toContain(`nonce="${nonce}"`);
     }
 
-    expect(cspViolations).toEqual([]);
+    expect(seenNonces.size).toBe(routes.length);
+    expect(routeCspViolations).toEqual([]);
   });
 });

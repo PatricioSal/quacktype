@@ -4,61 +4,22 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import {
   ProfileResponseSchema,
-  type Difficulty,
-  type MatchMode,
   type PersonalBestDto,
   type ProfileResponse,
   type RecentMatchDto,
 } from "@typing-game/shared";
-import { signIn, signOut, useAuthSession } from "@/lib/auth-client";
+import { signOut, useAuthSession } from "@/lib/auth-client";
+import {
+  DIFFICULTY_OPTIONS,
+  formatAccuracy,
+  formatDate,
+  formatDurationSeconds,
+  formatWpm,
+  getDifficultyLabel,
+  getModeLabel,
+} from "@/lib/format";
+import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
-
-const DIFFICULTIES: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
-
-const MODES: readonly { id: MatchMode; label: string }[] = [
-  { id: "single", label: "Solo" },
-  { id: "multiplayer", label: "Multiplayer" },
-];
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
-function formatWpm(wpmTenths: number): string {
-  return (wpmTenths / 10).toFixed(1);
-}
-
-function formatAccuracy(accuracyBps: number): string {
-  return `${(accuracyBps / 100).toFixed(1)}%`;
-}
-
-function formatDurationSeconds(durationMs: number): string {
-  return `${(durationMs / 1000).toFixed(1)}s`;
-}
-
-function formatDate(isoString: string): string {
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) {
-    return "—";
-  }
-  return DATE_FORMATTER.format(parsed);
-}
-
-function getDifficultyLabel(difficulty: Difficulty): string {
-  return (
-    DIFFICULTIES.find((item) => item.id === difficulty)?.label ?? difficulty
-  );
-}
-
-function getModeLabel(mode: MatchMode): string {
-  return MODES.find((item) => item.id === mode)?.label ?? mode;
-}
 
 function MatchStatusBadge({ match }: { match: RecentMatchDto }) {
   if (match.flagged) {
@@ -83,10 +44,14 @@ function MatchStatusBadge({ match }: { match: RecentMatchDto }) {
 }
 
 function GuestSignInPrompt() {
-  function handleSocialSignIn(provider: "github" | "google") {
-    void Promise.resolve(signIn.social({ provider })).catch(() => {
-      // Better Auth handles redirect/callback errors.
-    });
+  const [signInError, setSignInError] = useState<string | null>(null);
+
+  async function handleSocialSignIn(provider: SocialSignInProvider) {
+    setSignInError(null);
+    const errorMessage = await startSocialSignIn(provider);
+    if (errorMessage) {
+      setSignInError(errorMessage);
+    }
   }
 
   return (
@@ -107,14 +72,14 @@ function GuestSignInPrompt() {
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button
           type="button"
-          onClick={() => handleSocialSignIn("github")}
+          onClick={() => void handleSocialSignIn("github")}
           className="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Continue with GitHub
         </button>
         <button
           type="button"
-          onClick={() => handleSocialSignIn("google")}
+          onClick={() => void handleSocialSignIn("google")}
           className="inline-flex items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           Continue with Google
@@ -126,6 +91,15 @@ function GuestSignInPrompt() {
           Solo Arena
         </Link>
       </div>
+
+      {signInError ? (
+        <p
+          role="alert"
+          className="rounded border border-[var(--error)]/40 bg-[var(--error)]/10 px-3 py-2 text-xs text-[var(--error)]"
+        >
+          {signInError}
+        </p>
+      ) : null}
 
       <p className="text-xs leading-relaxed text-[var(--muted)]">
         By signing in, you confirm you are 13+ (16+ in the EEA/UK) and agree to
@@ -447,7 +421,7 @@ export function ProfileView() {
           Personal Bests
         </h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {DIFFICULTIES.map((tier) => {
+          {DIFFICULTY_OPTIONS.map((tier) => {
             const soloPb = pbByKey.get(`${tier.id}:single`);
             const mpPb = pbByKey.get(`${tier.id}:multiplayer`);
 

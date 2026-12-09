@@ -9,10 +9,17 @@ import {
   type Difficulty,
   type LayoutConfig,
 } from "@typing-game/shared";
+import {
+  DIFFICULTY_OPTIONS,
+  formatAccuracy,
+  formatDurationSeconds,
+  formatWpm,
+  getDifficultyLabel,
+} from "@/lib/format";
 import { WpmSparkline } from "./WpmSparkline";
 
 export interface MatchSettlementStatus {
-  status: "saving" | "saved" | "error";
+  status: "saving" | "saved" | "error" | "unranked";
   isNewPersonalBest?: boolean;
   isRanked?: boolean;
   flagged?: boolean;
@@ -26,12 +33,6 @@ export interface MatchResultsProps {
   onChangeDifficulty: (difficulty: Difficulty) => void;
   ref?: Ref<HTMLElement>;
 }
-
-const DIFFICULTY_OPTIONS: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
 
 function formatEligibilityLabel(metrics: ComputedMetrics): string {
   if (metrics.isLeaderboardEligible) {
@@ -47,13 +48,6 @@ function formatEligibilityLabel(metrics: ComputedMetrics): string {
   }
 
   return reasons.length > 0 ? `Unranked (${reasons.join(", ")})` : "Unranked";
-}
-
-function getDifficultyLabel(difficulty: Difficulty): string {
-  return (
-    DIFFICULTY_OPTIONS.find((item) => item.id === difficulty)?.label ??
-    difficulty
-  );
 }
 
 /**
@@ -95,12 +89,16 @@ export function MatchResults({
         <div className="flex flex-wrap items-center gap-2.5">
           <span
             className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-              summary.metrics.isLeaderboardEligible
-                ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
-                : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
+              settlement?.status === "unranked"
+                ? "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
+                : summary.metrics.isLeaderboardEligible
+                  ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
+                  : "border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]"
             }`}
           >
-            {formatEligibilityLabel(summary.metrics)}
+            {settlement?.status === "unranked"
+              ? "Unranked (local only)"
+              : formatEligibilityLabel(summary.metrics)}
           </span>
 
           {/* First focusable element so Tab + Enter from the focused summary triggers Next Sprint. */}
@@ -128,7 +126,7 @@ export function MatchResults({
                 Net WPM
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--accent)]">
-                {(summary.metrics.wpmTenths / 10).toFixed(1)}
+                {formatWpm(summary.metrics.wpmTenths)}
               </div>
             </div>
 
@@ -137,7 +135,7 @@ export function MatchResults({
                 Accuracy
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                {(summary.metrics.accuracyBps / 100).toFixed(1)}%
+                {formatAccuracy(summary.metrics.accuracyBps)}
               </div>
             </div>
 
@@ -146,7 +144,7 @@ export function MatchResults({
                 Gross WPM
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                {(summary.metrics.grossWpmTenths / 10).toFixed(1)}
+                {formatWpm(summary.metrics.grossWpmTenths)}
               </div>
             </div>
 
@@ -155,7 +153,7 @@ export function MatchResults({
                 Time
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                {(summary.elapsedMs / 1000).toFixed(1)}s
+                {formatDurationSeconds(summary.elapsedMs)}
               </div>
             </div>
           </div>
@@ -237,7 +235,7 @@ export function MatchResults({
           data-testid="settlement-status"
           data-settlement-status={settlement.status}
           className={
-            settlement.status === "error"
+            settlement.status === "error" || settlement.status === "unranked"
               ? "rounded-lg border border-[var(--error)]/30 bg-[var(--error)]/5 px-4 py-2.5 text-xs font-medium text-[var(--error)]"
               : settlement.status === "saved" && settlement.isNewPersonalBest
                 ? "rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs font-semibold text-[var(--accent)]"
@@ -248,11 +246,13 @@ export function MatchResults({
             ? "Saving sprint to your profile…"
             : settlement.status === "error"
               ? "Could not save sprint to your profile."
-              : settlement.isNewPersonalBest
-                ? "New Personal Best!"
-                : settlement.isRanked === false || settlement.flagged
-                  ? "Unranked — saved to history"
-                  : "Saved to Profile"}
+              : settlement.status === "unranked"
+                ? "Unranked — local only (ranked session unavailable)."
+                : settlement.isNewPersonalBest
+                  ? "New Personal Best!"
+                  : settlement.isRanked === false || settlement.flagged
+                    ? "Unranked — saved to history"
+                    : "Saved to Profile"}
         </div>
       ) : (
         <div

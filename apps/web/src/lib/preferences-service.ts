@@ -1,13 +1,11 @@
 import {
-  BUILT_IN_LAYOUT_PRESETS,
-  CustomPresetsArraySchema,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
   LayoutConfigSchema,
   PreferencesUpdateRequestSchema,
   VisualSettingsSchema,
   hasProAccess,
-  type CustomLayoutPreset,
+  matchesBuiltInPreset,
   type LayoutConfig,
   type Plan,
   type PreferencesResponse,
@@ -17,6 +15,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { AppDatabase } from "../db";
 import { userPreferences, users } from "../db/schema";
+import { resolveDisplayName } from "./display-name";
 import type { AuthenticatedUser } from "./session";
 
 export type PreferencesSessionIdentity = Pick<AuthenticatedUser, "id"> &
@@ -41,23 +40,6 @@ export const PRO_REQUIRED_ERROR_BODY = {
   code: "PRO_REQUIRED",
 } as const;
 
-function resolveDisplayName(
-  displayName: string | null | undefined,
-  name: string | null | undefined,
-  email: string,
-): string {
-  const trimmedDisplay = displayName?.trim();
-  if (trimmedDisplay && trimmedDisplay.length > 0) {
-    return trimmedDisplay;
-  }
-  const trimmedName = name?.trim();
-  if (trimmedName && trimmedName.length > 0) {
-    return trimmedName;
-  }
-  const trimmedEmail = email.trim();
-  return trimmedEmail.length > 0 ? trimmedEmail : "Player";
-}
-
 function parseVisualSettingsOrDefault(value: unknown): VisualSettings {
   const parsed = VisualSettingsSchema.safeParse(value);
   return parsed.success ? parsed.data : { ...DEFAULT_VISUAL_SETTINGS };
@@ -66,31 +48,6 @@ function parseVisualSettingsOrDefault(value: unknown): VisualSettings {
 function parseLayoutConfigOrDefault(value: unknown): LayoutConfig {
   const parsed = LayoutConfigSchema.safeParse(value);
   return parsed.success ? parsed.data : { ...DEFAULT_LAYOUT_CONFIG };
-}
-
-function parseCustomPresetsOrDefault(value: unknown): CustomLayoutPreset[] {
-  const parsed = CustomPresetsArraySchema.safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
-
-/**
- * Verifies that a layout configuration exactly matches one of the two
- * built-in free presets (`minimal` or `arena`), preventing free users from
- * smuggling custom field values under a built-in `presetId`.
- */
-export function matchesBuiltInPreset(layout: LayoutConfig): boolean {
-  if (layout.presetId !== "minimal" && layout.presetId !== "arena") {
-    return false;
-  }
-  const builtIn = BUILT_IN_LAYOUT_PRESETS[layout.presetId];
-  return (
-    layout.presetId === builtIn.presetId &&
-    layout.raceTrackPosition === builtIn.raceTrackPosition &&
-    layout.typingBoxWidth === builtIn.typingBoxWidth &&
-    layout.sparklinePosition === builtIn.sparklinePosition &&
-    layout.rivalDisplay === builtIn.rivalDisplay &&
-    layout.hudDensity === builtIn.hudDensity
-  );
 }
 
 export async function handleGetPreferences(
@@ -127,12 +84,7 @@ export async function handleGetPreferences(
     body: {
       visualSettings: parseVisualSettingsOrDefault(prefRow?.visualSettings),
       activeLayout: parseLayoutConfigOrDefault(prefRow?.activeLayout),
-      customPresets: parseCustomPresetsOrDefault(prefRow?.customPresets),
-      displayName: resolveDisplayName(
-        userRow.displayName,
-        userRow.name,
-        userRow.email,
-      ),
+      displayName: resolveDisplayName(userRow.displayName, userRow.name),
       plan,
       role,
     },
@@ -175,10 +127,8 @@ export async function handleUpdatePreferences(
   if (!hasProAccess({ plan: authoritativePlan, role: authoritativeRole })) {
     const requestsDisallowedLayout =
       body.activeLayout !== undefined && !matchesBuiltInPreset(body.activeLayout);
-    const requestsCustomPresets =
-      body.customPresets !== undefined && body.customPresets.length > 0;
 
-    if (requestsDisallowedLayout || requestsCustomPresets) {
+    if (requestsDisallowedLayout) {
       return {
         status: 403,
         body: { ...PRO_REQUIRED_ERROR_BODY },
@@ -201,9 +151,6 @@ export async function handleUpdatePreferences(
     const nextActiveLayout =
       body.activeLayout ??
       parseLayoutConfigOrDefault(existingPref?.activeLayout);
-    const nextCustomPresets =
-      body.customPresets ??
-      parseCustomPresetsOrDefault(existingPref?.customPresets);
 
     await tx
       .insert(userPreferences)
@@ -211,7 +158,6 @@ export async function handleUpdatePreferences(
         userId,
         visualSettings: nextVisualSettings,
         activeLayout: nextActiveLayout,
-        customPresets: nextCustomPresets,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -219,16 +165,11 @@ export async function handleUpdatePreferences(
         set: {
           visualSettings: nextVisualSettings,
           activeLayout: nextActiveLayout,
-          customPresets: nextCustomPresets,
           updatedAt: now,
         },
       });
 
-    let nextDisplayName = resolveDisplayName(
-      userRow.displayName,
-      userRow.name,
-      userRow.email,
-    );
+    let nextDisplayName = resolveDisplayName(userRow.displayName, userRow.name);
 
     if (body.displayName !== undefined) {
       await tx
@@ -244,7 +185,6 @@ export async function handleUpdatePreferences(
     return {
       visualSettings: nextVisualSettings,
       activeLayout: nextActiveLayout,
-      customPresets: nextCustomPresets,
       displayName: nextDisplayName,
       plan: authoritativePlan,
       role: authoritativeRole,

@@ -112,6 +112,7 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
         new Request("http://localhost:3000/api/profile", { method: "GET" }),
       );
       expect(routeRes.status).toBe(401);
+      expect(routeRes.headers.get("cache-control")).toBe("no-store");
       expect(await routeRes.json()).toEqual({ error: "UNAUTHORIZED" });
     } finally {
       if (originalDbUrl === undefined) {
@@ -184,7 +185,8 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
 
     expect(res.body.stats.gamesPlayed).toBe(27);
     expect(res.body.stats.multiplayerWins).toBe(1);
-    expect(res.body.stats.totalWordsTyped).toBe(27 * 30);
+    // Match 26 is flagged, so its 30 words are excluded from totalWordsTyped (P4)
+    expect(res.body.stats.totalWordsTyped).toBe(26 * 30);
     expect(res.body.stats.avgWpmTenths).toBeGreaterThan(0);
 
     // Personal bests: easy single (match-23 -> 1030), medium single (match-24 -> 1040), hard multiplayer (match-27 -> 1070)

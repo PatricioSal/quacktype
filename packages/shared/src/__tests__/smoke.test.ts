@@ -8,7 +8,6 @@ import {
   LeaderboardQuerySchema,
   LeaderboardResponseSchema,
   MatchModeSchema,
-  MatchResultSchema,
   PersonalBestDtoSchema,
   PreferencesResponseSchema,
   PreferencesUpdateRequestSchema,
@@ -17,6 +16,9 @@ import {
   RoomTypeSchema,
   SHARED_VERSION,
   signHmacSha256,
+  SinglePlayerBeginRequestSchema,
+  SinglePlayerBeginResponseSchema,
+  SinglePlayerBeginTokenPayloadSchema,
   SinglePlayerFinishRequestSchema,
   SinglePlayerFinishResponseSchema,
   SinglePlayerStartRequestSchema,
@@ -37,7 +39,6 @@ describe("@typing-game/shared", () => {
     );
     expect(BUILT_IN_LAYOUT_PRESETS.minimal).toEqual(DEFAULT_LAYOUT_CONFIG);
     expect(Object.keys(THEMES)).toHaveLength(5);
-    expect(MatchResultSchema).toBeDefined();
   });
 
   it("exports Phase 2 crypto helpers and API schemas from root index", () => {
@@ -49,6 +50,9 @@ describe("@typing-game/shared", () => {
     expect(RoomTypeSchema).toBeDefined();
     expect(MatchModeSchema).toBeDefined();
     expect(SinglePlayerStartRequestSchema).toBeDefined();
+    expect(SinglePlayerBeginRequestSchema).toBeDefined();
+    expect(SinglePlayerBeginResponseSchema).toBeDefined();
+    expect(SinglePlayerBeginTokenPayloadSchema).toBeDefined();
     expect(SinglePlayerTokenPayloadSchema).toBeDefined();
     expect(SinglePlayerStartResponseSchema).toBeDefined();
     expect(SinglePlayerFinishRequestSchema).toBeDefined();

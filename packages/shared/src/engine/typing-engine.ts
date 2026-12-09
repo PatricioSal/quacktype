@@ -63,8 +63,147 @@ export type CompletedSprint = {
 
 const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
 
-function isPrintableCharacterKey(key: string): boolean {
+export function isPrintableCharacterKey(key: string): boolean {
   return key.length === 1 && key !== " " && !CONTROL_CHAR_RE.test(key);
+}
+
+export type LiveSprintStatsInput = {
+  state: TypingState;
+  completedSprint: CompletedSprint | null;
+  tickNowMs: number | null;
+  raceStartMsOverride?: number | null;
+  wordStartOffsets?: readonly number[];
+};
+
+export type LiveSprintStats = {
+  wpm: number;
+  wpmTenths: number;
+  accuracyPercent: number;
+  accuracyBps: number;
+  progressPercent: number;
+  elapsedSec: number;
+  charIndex: number;
+};
+
+/** Computes character start indices for each word in a space-delimited prompt. */
+export function buildWordStartOffsets(words: readonly string[]): number[] {
+  const offsets: number[] = [];
+  let cursor = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    offsets.push(cursor);
+    cursor += (words[i]?.length ?? 0) + 1;
+  }
+  return offsets;
+}
+
+/** Computes the clamped prompt character index for the active typing position. */
+export function computeTypingCharIndex(
+  state: TypingState,
+  wordStartOffsets?: readonly number[],
+): number {
+  if (state.status === "finished") {
+    return state.promptText.length;
+  }
+  let currentWordStart = 0;
+  if (wordStartOffsets) {
+    currentWordStart = wordStartOffsets[state.currentWordIndex] ?? 0;
+  } else {
+    for (let i = 0; i < state.currentWordIndex; i += 1) {
+      currentWordStart += (state.words[i]?.length ?? 0) + 1;
+    }
+  }
+  const currentWordLen = state.words[state.currentWordIndex]?.length ?? 0;
+  return Math.min(
+    state.promptText.length,
+    currentWordStart + Math.min(state.currentInput.length, currentWordLen),
+  );
+}
+
+/**
+ * Computes live HUD/race-track telemetry for both singleplayer and multiplayer sprints.
+ */
+export function computeLiveSprintStats({
+  state,
+  completedSprint,
+  tickNowMs,
+  raceStartMsOverride,
+  wordStartOffsets,
+}: LiveSprintStatsInput): LiveSprintStats {
+  if (state.status === "finished" && completedSprint) {
+    return {
+      wpm: completedSprint.metrics.wpmTenths / 10,
+      wpmTenths: completedSprint.metrics.wpmTenths,
+      accuracyPercent: completedSprint.metrics.accuracyBps / 100,
+      accuracyBps: completedSprint.metrics.accuracyBps,
+      progressPercent: 100,
+      elapsedSec: Math.floor(completedSprint.elapsedMs / 1000),
+      charIndex: state.promptText.length,
+    };
+  }
+
+  const startedAtMs = raceStartMsOverride ?? state.startedAtMs;
+  if (
+    startedAtMs === null ||
+    (raceStartMsOverride == null && state.status === "idle")
+  ) {
+    return {
+      wpm: 0,
+      wpmTenths: 0,
+      accuracyPercent: 100,
+      accuracyBps: 10_000,
+      progressPercent: 0,
+      elapsedSec: 0,
+      charIndex: 0,
+    };
+  }
+
+  const lastKeystrokeMs =
+    state.keystrokeTimestampsMs[state.keystrokeTimestampsMs.length - 1] ??
+    startedAtMs;
+  const effectiveNowMs = Math.max(tickNowMs ?? startedAtMs, lastKeystrokeMs);
+  const elapsedMs = Math.max(0, effectiveNowMs - startedAtMs);
+  const elapsedSec = Math.floor(elapsedMs / 1000);
+
+  const computed = calculateMetrics({
+    correctChars: state.correctChars,
+    totalTypedChars: state.totalTypedChars,
+    correctKeystrokes: state.correctKeystrokes,
+    totalKeystrokes: state.totalKeystrokes,
+    elapsedMs,
+  });
+
+  const activeTargetLength = Math.max(
+    1,
+    (state.words[state.currentWordIndex] ?? "").length,
+  );
+  const partialWordProgress = Math.min(
+    1,
+    state.currentInput.length / activeTargetLength,
+  );
+  const progressPercent =
+    state.words.length === 0
+      ? 0
+      : Math.min(
+          99,
+          Math.round(
+            ((state.currentWordIndex + partialWordProgress) /
+              state.words.length) *
+              100,
+          ),
+        );
+
+  const charIndex = computeTypingCharIndex(state, wordStartOffsets);
+  const visibleWpmTenths = elapsedMs < 250 ? 0 : computed.wpmTenths;
+
+  return {
+    wpm: visibleWpmTenths / 10,
+    wpmTenths: visibleWpmTenths,
+    accuracyPercent: computed.accuracyBps / 100,
+    accuracyBps: computed.accuracyBps,
+    progressPercent,
+    elapsedSec,
+    charIndex,
+  };
 }
 
 type CharCounts = {

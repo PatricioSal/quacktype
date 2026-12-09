@@ -15,6 +15,27 @@
       "when": 1796590682121,
       "tag": "0001_demonic_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796770650877,
+      "tag": "0002_brief_reavers",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796771672894,
+      "tag": "0003_thin_thanos",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796776826584,
+      "tag": "0004_sad_shinko_yamashiro",
+      "breakpoints": true
     }
   ]
 }

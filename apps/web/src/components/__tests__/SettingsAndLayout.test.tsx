@@ -292,7 +292,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "FreeTyper",
             plan: "free",
             role: "user",
@@ -311,7 +310,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "FreeTyper",
             plan: "free",
             role: "user",
@@ -388,7 +386,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "ProTyper",
             plan: "pro",
             role: "user",
@@ -407,7 +404,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "ProTyper",
             plan: "pro",
             role: "user",
@@ -531,7 +527,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "Patricio",
             plan: "free",
             role: "admin",
@@ -550,7 +545,6 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
           JSON.stringify({
             visualSettings: DEFAULT_VISUAL_SETTINGS,
             activeLayout: parsed.activeLayout ?? BUILT_IN_LAYOUT_PRESETS.minimal,
-            customPresets: [],
             displayName: "Patricio",
             plan: "free",
             role: "admin",
@@ -600,5 +594,127 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
         typingBoxWidth: "wide",
       },
     });
+  });
+
+  it("disables built-in preset buttons while saving custom layout and preserves draft with error alert when save fails", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-pro-save-error",
+        email: "pro-save-err@example.com",
+        displayName: "ProSaveErr",
+        image: null,
+        plan: "pro",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    let resolvePut!: (res: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/preferences" && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              visualSettings: DEFAULT_VISUAL_SETTINGS,
+              activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+              displayName: "ProSaveErr",
+              plan: "pro",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url === "/api/preferences" && method === "PUT") {
+        return new Promise<Response>((resolve) => {
+          resolvePut = resolve;
+        });
+      }
+
+      return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+    });
+
+    renderSettingsShell();
+
+    await waitFor(() => {
+      expect(
+        within(
+          screen.getByRole("group", { name: /typing box width/i }),
+        ).getByRole("button", { name: /narrow/i }),
+      ).toBeEnabled();
+    });
+
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: /typing box width/i }),
+      ).getByRole("button", { name: /narrow/i }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /save custom layout/i }),
+    );
+
+    const presetGroup = screen.getByRole("group", { name: /built-in presets/i });
+    const minimalBtn = within(presetGroup).getByRole("button", {
+      name: /minimal/i,
+    });
+    const arenaBtn = within(presetGroup).getByRole("button", {
+      name: /arena/i,
+    });
+    expect(minimalBtn).toBeDisabled();
+    expect(arenaBtn).toBeDisabled();
+    expect(screen.getByRole("button", { name: /saving/i })).toBeDisabled();
+    const controlGroups = [
+      /race track position/i,
+      /typing box width/i,
+      /sparkline position/i,
+      /rival display/i,
+      /hud density/i,
+    ];
+    for (const label of controlGroups) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeDisabled();
+      }
+    }
+
+    await waitFor(() => {
+      expect(typeof resolvePut).toBe("function");
+    });
+
+    // Failing PUT re-enables buttons, displays error alert, and preserves draft & localStorage
+    resolvePut(
+      new Response(JSON.stringify({ error: "Database unavailable" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const statusNotice = await screen.findByTestId("custom-layout-save-status");
+    expect(statusNotice).toHaveAttribute("role", "alert");
+    expect(statusNotice).toHaveTextContent("Database unavailable");
+
+    expect(minimalBtn).toBeEnabled();
+    expect(arenaBtn).toBeEnabled();
+    for (const label of controlGroups) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeEnabled();
+      }
+    }
+    expect(
+      screen.getByRole("button", { name: /reset changes/i }),
+    ).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.minimal,
+    );
   });
 });

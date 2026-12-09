@@ -27,16 +27,3 @@ export const WpmBucketSchema = z.object({
   errors: z.number().int().nonnegative().optional(),
 });
 export type WpmBucket = z.infer<typeof WpmBucketSchema>;
-
-export const MatchResultSchema = z.object({
-  wpmTenths: z.number().int().nonnegative(),
-  grossWpmTenths: z.number().int().nonnegative(),
-  accuracyBps: z.number().int().min(0).max(10_000),
-  durationMs: z.number().int().nonnegative(),
-  difficulty: DifficultySchema,
-  mode: TypingModeSchema,
-  telemetrySummary: TelemetrySummarySchema.optional(),
-  wpmBuckets: z.array(WpmBucketSchema).optional(),
-  wordTimings: z.array(WordTimingSchema).optional(),
-});
-export type MatchResult = z.infer<typeof MatchResultSchema>;

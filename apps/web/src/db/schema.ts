@@ -1,5 +1,4 @@
 import type {
-  CustomLayoutPreset,
   Difficulty,
   LayoutConfig,
   MatchMode,
@@ -10,6 +9,7 @@ import type {
   VisualSettings,
 } from "@typing-game/shared";
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -111,10 +111,6 @@ export const userPreferences = pgTable("user_preferences", {
     .references(() => users.id, { onDelete: "cascade" }),
   visualSettings: jsonb("visual_settings").$type<VisualSettings>().notNull(),
   activeLayout: jsonb("active_layout").$type<LayoutConfig>().notNull(),
-  customPresets: jsonb("custom_presets")
-    .$type<CustomLayoutPreset[]>()
-    .notNull()
-    .default([]),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -125,6 +121,7 @@ export const userStats = pgTable("user_stats", {
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   gamesPlayed: integer("games_played").notNull().default(0),
+  cleanGamesPlayed: integer("clean_games_played").notNull().default(0),
   multiplayerWins: integer("multiplayer_wins").notNull().default(0),
   totalWordsTyped: integer("total_words_typed").notNull().default(0),
   avgWpmTenths: integer("avg_wpm_tenths").notNull().default(0),
@@ -191,6 +188,16 @@ export const recentMatches = pgTable(
   ],
 );
 
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull(),
+    lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+  },
+  (table) => [index("idx_rate_limits_last_request").on(table.lastRequest)],
+);
+
 export const schema = {
   users,
   sessions,
@@ -200,6 +207,7 @@ export const schema = {
   userStats,
   leaderboardEntries,
   recentMatches,
+  rateLimits,
 };
 
 export const BETTER_AUTH_SCHEMA = {

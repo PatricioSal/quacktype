@@ -63,6 +63,14 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="font-medium text-[var(--text)]">
+                Session &amp; security metadata:
+              </strong>{" "}
+              active sessions store your IP address and User-Agent for security
+              and rate limiting, and are permanently deleted when your account
+              is deleted.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
                 Synced preferences:
               </strong>{" "}
               your visual settings and layout configuration.
@@ -108,6 +116,13 @@ export default function PrivacyPage() {
             <li>
               <strong className="font-medium text-[var(--text)]">Vercel</strong>{" "}
               for web application hosting and delivery.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--text)]">
+                Cloudflare
+              </strong>{" "}
+              (Workers and Durable Objects) for live multiplayer rooms and
+              real-time race coordination.
             </li>
             <li>
               <strong className="font-medium text-[var(--text)]">

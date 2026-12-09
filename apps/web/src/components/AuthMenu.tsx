@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
-import { signIn, signOut, useAuthSession } from "@/lib/auth-client";
+import { signOut, useAuthSession } from "@/lib/auth-client";
+import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 
 export function AuthMenu() {
   const pathname = usePathname();
@@ -48,26 +49,14 @@ export function AuthMenu() {
     };
   }, [menuOpen]);
 
-  async function handleSocialSignIn(provider: "github" | "google") {
+  async function handleSocialSignIn(provider: SocialSignInProvider) {
     setAuthError(null);
     setPendingProvider(provider);
     try {
-      const result = (await signIn.social({ provider })) as
-        | { error?: { message?: string; statusText?: string } | null }
-        | undefined;
-      if (result?.error) {
-        setAuthError(
-          result.error.message ||
-            result.error.statusText ||
-            "Sign in failed. Please check OAuth configuration.",
-        );
+      const errorMessage = await startSocialSignIn(provider);
+      if (errorMessage) {
+        setAuthError(errorMessage);
       }
-    } catch (err) {
-      setAuthError(
-        err instanceof Error && err.message
-          ? err.message
-          : "Sign in failed. Please check your connection and try again.",
-      );
     } finally {
       setPendingProvider(null);
     }

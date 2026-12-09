@@ -367,7 +367,6 @@ function WireframePreview({
  */
 export function LayoutCustomizer() {
   const {
-    layout,
     activeLayout,
     selectFreePreset,
     saveCustomLayout,
@@ -395,7 +394,7 @@ export function LayoutCustomizer() {
         : "Free Plan";
 
   const handleSaveCustomLayout = async () => {
-    if (!canCustomizeLayout) {
+    if (!canCustomizeLayout || isSavingCustomLayout) {
       return;
     }
 
@@ -416,7 +415,7 @@ export function LayoutCustomizer() {
   };
 
   const handleUpdateDraftLayout = (patch: Partial<LayoutConfig>) => {
-    if (!canCustomizeLayout) {
+    if (!canCustomizeLayout || isSavingCustomLayout) {
       return;
     }
     setSaveStatus(null);
@@ -429,6 +428,9 @@ export function LayoutCustomizer() {
   };
 
   const handleSelectFreePreset = (presetId: "minimal" | "arena") => {
+    if (isSavingCustomLayout) {
+      return;
+    }
     setSaveStatus(null);
     setDraftLayout(null);
     selectFreePreset(presetId);
@@ -517,7 +519,7 @@ export function LayoutCustomizer() {
           <span className="text-xs text-[var(--muted)]">
             Saved preset:{" "}
             <span className="font-mono text-[var(--text)]">
-              {layout.presetId}
+              {activeLayout.presetId}
             </span>
           </span>
         </div>
@@ -529,14 +531,15 @@ export function LayoutCustomizer() {
         >
           {BUILT_IN_PRESET_CARDS.map((preset) => {
             const config = BUILT_IN_LAYOUT_PRESETS[preset.id];
-            const isSelected = !hasUnsavedDraft && layout.presetId === preset.id;
+            const isSelected = !hasUnsavedDraft && activeLayout.presetId === preset.id;
             return (
               <button
                 key={preset.id}
                 type="button"
+                disabled={isSavingCustomLayout}
                 aria-pressed={isSelected}
                 onClick={() => handleSelectFreePreset(preset.id)}
-                className={`flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                className={`flex flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60 ${
                   isSelected
                     ? "border-[var(--accent)] bg-[var(--surface-alt)]"
                     : "border-[var(--border)] bg-[var(--bg)]/60 hover:border-[var(--accent)]/50"
@@ -582,7 +585,7 @@ export function LayoutCustomizer() {
               label="Race track position"
               options={RACE_TRACK_OPTIONS}
               value={displayedLayout.raceTrackPosition}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(raceTrackPosition) =>
                 handleUpdateDraftLayout({ raceTrackPosition })
               }
@@ -592,7 +595,7 @@ export function LayoutCustomizer() {
               label="Typing box width"
               options={BOX_WIDTH_OPTIONS}
               value={displayedLayout.typingBoxWidth}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(typingBoxWidth) =>
                 handleUpdateDraftLayout({ typingBoxWidth })
               }
@@ -602,7 +605,7 @@ export function LayoutCustomizer() {
               label="Sparkline position"
               options={SPARKLINE_OPTIONS}
               value={displayedLayout.sparklinePosition}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(sparklinePosition) =>
                 handleUpdateDraftLayout({ sparklinePosition })
               }
@@ -612,7 +615,7 @@ export function LayoutCustomizer() {
               label="Rival display"
               options={RIVAL_DISPLAY_OPTIONS}
               value={displayedLayout.rivalDisplay}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(rivalDisplay) =>
                 handleUpdateDraftLayout({ rivalDisplay })
               }
@@ -622,7 +625,7 @@ export function LayoutCustomizer() {
               label="HUD density"
               options={HUD_DENSITY_OPTIONS}
               value={displayedLayout.hudDensity}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(hudDensity) => handleUpdateDraftLayout({ hudDensity })}
             />
           </div>

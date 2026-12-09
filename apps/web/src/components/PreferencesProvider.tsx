@@ -19,6 +19,7 @@ import {
   PreferencesResponseSchema,
   VisualSettingsSchema,
   hasProAccess,
+  matchesBuiltInPreset,
   type GuestIdentity,
   type LayoutConfig,
   type Plan,
@@ -42,7 +43,6 @@ export interface PreferencesContextValue {
   updateGuestName: (name: string) => GuestIdentity;
   visual: VisualSettings;
   updateVisual: (patch: Partial<VisualSettings>) => void;
-  layout: LayoutConfig;
   activeLayout: LayoutConfig;
   selectFreePreset: (presetId: "minimal" | "arena") => void;
   saveCustomLayout: (
@@ -59,20 +59,6 @@ const SSR_SAFE_GUEST: GuestIdentity = {
 };
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
-
-function isBuiltInFreeLayout(candidate: LayoutConfig): boolean {
-  if (candidate.presetId !== "minimal" && candidate.presetId !== "arena") {
-    return false;
-  }
-  const preset = BUILT_IN_LAYOUT_PRESETS[candidate.presetId];
-  return (
-    candidate.raceTrackPosition === preset.raceTrackPosition &&
-    candidate.typingBoxWidth === preset.typingBoxWidth &&
-    candidate.sparklinePosition === preset.sparklinePosition &&
-    candidate.rivalDisplay === preset.rivalDisplay &&
-    candidate.hudDensity === preset.hudDensity
-  );
-}
 
 /**
  * Provides hydration-safe persisted visual, layout, and identity preferences.
@@ -96,6 +82,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef<string | null>(user?.id ?? null);
   const prevUserIdRef = useRef<string | null>(user?.id ?? null);
   const mutationVersionRef = useRef(0);
+  const inFlightPutRef = useRef<Promise<void> | null>(null);
+  const pendingPutPayloadRef = useRef<PreferencesUpdateRequest | null>(null);
+  const putGenerationRef = useRef(0);
 
   guestRef.current = guest;
   userIdRef.current = user?.id ?? null;
@@ -123,6 +112,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const userId = user?.id ?? null;
     const prevUserId = prevUserIdRef.current;
     prevUserIdRef.current = userId;
+
+    putGenerationRef.current += 1;
+    pendingPutPayloadRef.current = null;
+    inFlightPutRef.current = null;
 
     setServerPlan(null);
     setServerRole(null);
@@ -192,6 +185,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       controller.abort();
+      putGenerationRef.current += 1;
+      pendingPutPayloadRef.current = null;
+      inFlightPutRef.current = null;
     };
   }, [user?.id]);
 
@@ -205,21 +201,72 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     root.dataset.size = visual.fontSize;
   }, [visual.theme, visual.fontFamily, visual.fontSize]);
 
+  const sendPutRequest = useCallback(
+    async (
+      payload: PreferencesUpdateRequest,
+      expectedUserId: string,
+      gen: number,
+    ): Promise<void> => {
+      if (
+        typeof fetch !== "function" ||
+        userIdRef.current !== expectedUserId ||
+        putGenerationRef.current !== gen
+      ) {
+        return;
+      }
+      try {
+        await fetch("/api/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        // Background sync fails silently; localStorage already holds the latest state.
+      }
+    },
+    [],
+  );
+
+  const runQueuedPuts = useCallback(
+    async (expectedUserId: string, gen: number): Promise<void> => {
+      while (
+        pendingPutPayloadRef.current !== null &&
+        userIdRef.current === expectedUserId &&
+        putGenerationRef.current === gen
+      ) {
+        const nextPayload = pendingPutPayloadRef.current;
+        pendingPutPayloadRef.current = null;
+        await sendPutRequest(nextPayload, expectedUserId, gen);
+      }
+    },
+    [sendPutRequest],
+  );
+
   const syncPreferencesToServer = useCallback(
     (payload: PreferencesUpdateRequest) => {
-      if (!userIdRef.current || typeof fetch !== "function") {
+      const activeUserId = userIdRef.current;
+      if (!activeUserId || typeof fetch !== "function") {
         return;
       }
 
-      void fetch("/api/preferences", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).catch(() => {
-        // Background sync fails silently; localStorage already holds the latest state.
+      const gen = putGenerationRef.current;
+      if (inFlightPutRef.current !== null) {
+        pendingPutPayloadRef.current = {
+          ...pendingPutPayloadRef.current,
+          ...payload,
+        };
+        return;
+      }
+
+      pendingPutPayloadRef.current = payload;
+      const queuedRun = runQueuedPuts(activeUserId, gen).finally(() => {
+        if (inFlightPutRef.current === queuedRun) {
+          inFlightPutRef.current = null;
+        }
       });
+      inFlightPutRef.current = queuedRun;
     },
-    [],
+    [runQueuedPuts],
   );
 
   const updateGuestName = useCallback(
@@ -279,8 +326,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         presetId: "custom",
       });
 
+      const activeUserId = userIdRef.current;
       if (
-        !userIdRef.current ||
+        !activeUserId ||
         !canCustomizeLayoutRef.current ||
         typeof fetch !== "function"
       ) {
@@ -290,40 +338,100 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      try {
-        const response = await fetch("/api/preferences", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activeLayout: normalized }),
-        });
+      const startGen = putGenerationRef.current;
 
-        if (!response.ok) {
-          let message = "Could not save custom layout.";
-          try {
-            const errBody = (await response.json()) as { error?: unknown };
-            if (typeof errBody?.error === "string" && errBody.error.trim()) {
-              message = errBody.error;
-            }
-          } catch {
-            // Fall back to default message if response body is not JSON.
-          }
-          return { ok: false, error: message };
+      // Discard any older queued preset layout now superseded by this explicit save,
+      // and serialize behind a chained promise mutex so concurrent saves never overlap.
+      if (pendingPutPayloadRef.current?.activeLayout !== undefined) {
+        const { activeLayout: _superseded, ...rest } =
+          pendingPutPayloadRef.current;
+        pendingPutPayloadRef.current =
+          Object.keys(rest).length > 0 ? rest : null;
+      }
+
+      const previousPut = inFlightPutRef.current;
+      let result: { ok: boolean; error?: string } = {
+        ok: false,
+        error: "Could not save custom layout.",
+      };
+
+      const saveTask = (async () => {
+        if (previousPut !== null) {
+          await previousPut.catch(() => undefined);
         }
 
-        mutationVersionRef.current += 1;
-        layoutRef.current = normalized;
-        setLayout(normalized);
-        saveLayoutConfig(normalized);
+        if (
+          putGenerationRef.current !== startGen ||
+          userIdRef.current !== activeUserId ||
+          !canCustomizeLayoutRef.current
+        ) {
+          result = {
+            ok: false,
+            error: "Pro membership required to save custom layouts.",
+          };
+          return;
+        }
 
-        return { ok: true };
-      } catch {
-        return {
-          ok: false,
-          error: "Could not save custom layout.",
-        };
-      }
+        try {
+          const response = await fetch("/api/preferences", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ activeLayout: normalized }),
+          });
+
+          if (!response.ok) {
+            let message = "Could not save custom layout.";
+            try {
+              const errBody = (await response.json()) as { error?: unknown };
+              if (typeof errBody?.error === "string" && errBody.error.trim()) {
+                message = errBody.error;
+              }
+            } catch {
+              // Fall back to default message if response body is not JSON.
+            }
+            result = { ok: false, error: message };
+            return;
+          }
+
+          if (
+            pendingPutPayloadRef.current?.activeLayout === undefined &&
+            putGenerationRef.current === startGen
+          ) {
+            mutationVersionRef.current += 1;
+            layoutRef.current = normalized;
+            setLayout(normalized);
+            saveLayoutConfig(normalized);
+          }
+
+          result = { ok: true };
+        } catch {
+          result = {
+            ok: false,
+            error: "Could not save custom layout.",
+          };
+        }
+      })();
+
+      const chained = saveTask
+        .then(async () => {
+          if (
+            inFlightPutRef.current === chained &&
+            putGenerationRef.current === startGen
+          ) {
+            await runQueuedPuts(activeUserId, startGen);
+          }
+        })
+        .finally(() => {
+          if (inFlightPutRef.current === chained) {
+            inFlightPutRef.current = null;
+          }
+        });
+      inFlightPutRef.current = chained;
+      await saveTask;
+
+      return result;
     },
-    [],
+    [runQueuedPuts],
   );
 
   const effectiveGuest = useMemo<GuestIdentity>(
@@ -339,7 +447,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   // Guard against tampered or stale localStorage custom layouts when not entitled to Pro.
   const activeLayout =
-    canCustomizeLayout || isBuiltInFreeLayout(layout)
+    canCustomizeLayout || matchesBuiltInPreset(layout)
       ? layout
       : DEFAULT_LAYOUT_CONFIG;
 
@@ -349,7 +457,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       updateGuestName,
       visual,
       updateVisual,
-      layout: activeLayout,
       activeLayout,
       selectFreePreset,
       saveCustomLayout,

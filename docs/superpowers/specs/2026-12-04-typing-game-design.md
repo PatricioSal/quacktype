@@ -21,7 +21,7 @@ Make the game genuinely fun, fast, and frictionless to play with friends, while 
 
 ### Goals (v1)
 - **Single Player:** Instant-start Passage Sprint with real-time WPM, Net WPM, accuracy, and rich post-match telemetry (per-second WPM chart, error breakdown, slowest words).
-- **Multiplayer (Max 8 Players):** Low-latency real-time Passage Sprints with live rival progress bars/cursors, public room discovery (**Quick Play + Public Lobby List + optional unranked Pacer Bot**), and private invite rooms (**shareable URL or 6-character room code**).
+- **Multiplayer (Max 4 Players):** Low-latency real-time Passage Sprints with live rival progress bars/cursors, public room discovery (**Quick Play + Public Lobby List + optional unranked Pacer Bot**), and private invite rooms (**shareable URL or 6-character room code**).
 - **3 Difficulty Tiers:** `easy` (common words), `medium` (broader vocabulary + capitalization & basic punctuation), and `hard` (curated real passages with full punctuation & numbers).
 - **Mode-Specific Typo Rules:** Single Player uses **Free-Flow** (keep typing past mistakes; ≥ 85% accuracy floor for Global Leaderboard); Multiplayer uses **Strict Word Lock** (must fix typos before advancing words).
 - **Zero-Friction Guest Play + OAuth Accounts:** Guests play both Single Player and Multiplayer immediately; OAuth sign-in unlocks Global Leaderboard placement, synced settings, and rolling match history.
@@ -66,7 +66,7 @@ Make the game genuinely fun, fast, and frictionless to play with friends, while 
   - **Error breakdown:** total keystroke errors, corrected vs. uncorrected errors, and top 3 slowest/most-missed words.
 
 ### 4.2 Difficulty Tiers & Deterministic Prompt Generation
-All prompts are generated deterministically from `(difficulty, promptSeed: uint32)` inside `packages/shared` using a seeded PRNG (`mulberry32`) so the server only needs to transmit `difficulty` and `promptSeed` (never full text payloads on lobby sync, while both server and all 8 clients reconstruct the exact character-for-character prompt):
+All prompts are generated deterministically from `(difficulty, promptSeed: uint32)` inside `packages/shared` using a seeded PRNG (`mulberry32`) so the server only needs to transmit `difficulty` and `promptSeed` (never full text payloads on lobby sync, while both server and all 4 clients reconstruct the exact character-for-character prompt):
 
 | Difficulty | Word Count | Source & Rules |
 |---|---|---|
@@ -101,22 +101,22 @@ Standardized formulas (1 word = 5 characters):
   - Client passes the token via WebSocket subprotocol or query param when connecting to `apps/realtime`. `RoomDO` verifies the JWT signature and expiry locally (zero database round-trip!).
   - Guest clients connect with `{ guestId, name }` and are tagged `isGuest: true` (never eligible for leaderboard settlement).
 
-### 4.5 Multiplayer Room Lifecycle (Max 8 Players)
-- **Capacity:** Hard cap of **8 active racers** per room (`MAX_PLAYERS = 8`).
+### 4.5 Multiplayer Room Lifecycle (Max 4 Players)
+- **Capacity:** Hard cap of **4 active racers** per room (`MAX_PLAYERS = 4`, reduced from 8 to keep per-room broadcast and server load lean).
 - **Private Rooms:**
   - Any user (guest or signed-in) clicks **Create Private Room** → `POST /rooms` on `apps/realtime` allocates a unique 6-character code from unambiguous alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (excluding `0, O, 1, I`) and returns `{ roomCode, inviteUrl: "/room/<roomCode>" }`.
   - Host selects `difficulty` (`easy | medium | hard`), optionally toggles an unranked **Pacer Bot** (target speed `50 | 80 | 110 WPM`), and clicks **Start Match** → 3-second countdown (`3, 2, 1, GO!`) → `racing` → `finished` podium → **Rematch** button resets the room to `waiting` with the same players.
 - **Public Rooms (`LobbyDirectoryDO`):**
-  - **Quick Play:** Client requests `POST /public/quick-match` with `{ difficulty }`. `LobbyDirectoryDO` returns the oldest `waiting` public room for that difficulty with `< 8` players, or creates a new public room and registers it.
-  - **Browse Public Rooms:** Client fetches `GET /public/rooms` (or subscribes/polls every 5s while on the Lobby page) to see open waiting public rooms (`roomCode`, `difficulty`, `playerCount / 8`, `status`).
-  - **Auto-Start Rule:** In public rooms, once `>= 2` human players are present, a **10-second auto-start timer** begins (accelerating to **3 seconds** immediately if the room reaches `8/8`; cancelling back to waiting if player count drops below 2).
+  - **Quick Play:** Client requests `POST /public/quick-match` with `{ difficulty }`. `LobbyDirectoryDO` returns the oldest `waiting` public room for that difficulty with `< 4` players, or creates a new public room and registers it.
+  - **Browse Public Rooms:** Client fetches `GET /public/rooms` (or subscribes/polls every 5s while on the Lobby page) to see open waiting public rooms (`roomCode`, `difficulty`, `playerCount / 4`, `status`).
+  - **Auto-Start Rule:** In public rooms, once `>= 2` human players are present, a **10-second auto-start timer** begins (accelerating to **3 seconds** immediately if the room reaches `4/4`; cancelling back to waiting if player count drops below 2).
   - **Solo Demo / Pacer Bot Mode:** If a visitor (e.g., a recruiter testing the live demo alone) is waiting solo in a public or private room, they can click **"Race vs. Pacer Bot"** to launch an immediate **unranked** sprint against a realistic simulated rival (with jittered per-word cadence) so multiplayer UX is always demonstrable in a single browser tab. Triggering this from a public room **immediately delists the room from `LobbyDirectoryDO`** (converting it to an isolated unranked bot session) so Quick Match never routes incoming human players into an active bot match as spectators.
 - **Room State Machine (`RoomDO`):**
   - States: `waiting` → `countdown` (3s) → `racing` (hard max timeout: 3 minutes) → `finished` → (`waiting` on Rematch or auto-close).
   - **Post-Match Lifecycle:**
     - *Private rooms:* Host clicks **Rematch** to reset `finished → waiting` with the same roster (promoting any late-joining spectators into active racers).
     - *Public rooms:* After `finished`, a **15-second podium countdown** runs (players also have a **"Leave / Find New Match"** button). When the 15s podium ends: if **≥ 2 human players** remain, the room resets to `waiting`, promotes any spectators, and re-registers in `LobbyDirectoryDO`; if **≤ 1 human player** remains, the room automatically closes, notifies the remaining player to re-queue via Quick Match (or start a solo Pacer Bot match), and deregisters from `LobbyDirectoryDO`.
-  - **Late Joiners:** If a room is in `countdown` or `racing` and has `< 8` total connected clients, newcomers join as `spectator` and automatically move into the racer roster on the next Rematch/reset. If 8 slots are occupied, return `ROOM_FULL`.
+  - **Late Joiners:** If a room is in `countdown` or `racing` and has `< 4` total connected clients, newcomers join as `spectator` and automatically move into the racer roster on the next Rematch/reset. If 4 slots are occupied, return `ROOM_FULL`.
   - **Disconnects & Reconnects:** If a racer disconnects mid-race, their slot stays reserved for a **10-second grace window** (`reconnecting` badge); reconnecting with the same `playerId` restores their state. If they don't return before the race ends or the 10s grace expires, they are marked `DNF`.
   - **Host Transfer:** If the host leaves a private room, host authority automatically transfers to the earliest-joined remaining human player.
   - **Idle Cleanup:** `RoomDO` schedules a Durable Object Alarm (`ctx.storage.setAlarm`) for **5 minutes** after a room becomes empty or enters `finished` without rematch; when triggered, it deregisters from `LobbyDirectoryDO` and clears its storage.
@@ -144,7 +144,7 @@ Standardized formulas (1 word = 5 characters):
   - `hudDensity`: `'compact' | 'standard' | 'detailed'`
 - **Entitlement Boundary (Free vs. Future Pro):**
   - **Free tier (`plan === 'free'` or Guest):** Can select between 2 built-in presets (`minimal` and `arena`).
-  - **Pro tier (`plan === 'pro'`):** Unlocks the full Layout Customizer (independent control over every `LayoutConfig` field) and can save up to **5 named custom presets** in `user_preferences.custom_presets`.
+  - **Pro tier (`plan === 'pro'`):** Unlocks the full Layout Customizer (independent control over every `LayoutConfig` field) and persists `activeLayout` custom configurations (`presetId: 'custom'`). *(Spec note: saving multiple named custom presets via `custom_presets` / `customPresets` is deferred to post-v1; the column was dropped in Drizzle migration `0002_*`.)*
   - **Live Preview Sandbox (Portfolio UX):** Any guest or free user can open the Layout Customizer in **"Preview Pro Layout"** mode to interactively rearrange panels and test the layout live in the browser; attempting to **Save** enforces the server-side entitlement check (`403 PRO_REQUIRED`) and displays a clean *"Pro Layout — Coming Soon"* modal (ready to wire to Stripe Checkout in Phase 2).
 
 ---
@@ -164,7 +164,7 @@ flowchart LR
     subgraph RealtimePlane["Real-Time Plane (Cloudflare Workers)"]
         WorkerRouter["apps/realtime (Worker Router + JWT Verifier)"]
         LobbyDO["LobbyDirectoryDO (Public Rooms & Quick-Match)"]
-        RoomDO["RoomDO (1 Actor per Room, Max 8 Players, WS Hibernation)"]
+        RoomDO["RoomDO (1 Actor per Room, Max 4 Players, WS Hibernation)"]
         WorkerRouter --> LobbyDO
         WorkerRouter --> RoomDO
     end
@@ -200,7 +200,7 @@ All tables use Drizzle ORM with explicit migrations.
    - `user_id` (text PK, FK → `users.id` ON DELETE CASCADE)
    - `visual_settings` (JSONB, validated against `VisualSettingsSchema`)
    - `active_layout` (JSONB, validated against `LayoutConfigSchema`)
-   - `custom_presets` (JSONB array, max 5 items; server rejects writes if `users.plan !== 'pro'`)
+   - *(Note: `custom_presets` was dropped in migration `0002_*`; named custom presets are deferred to post-v1.)*
    - `updated_at` (timestamp)
 3. **`user_stats`** (Constant-size lifetime rollup — 1 row per user):
    - `user_id` (text PK, FK → `users.id` ON DELETE CASCADE)
@@ -269,7 +269,7 @@ All tables use Drizzle ORM with explicit migrations.
 
 ### Automated Testing Pyramid
 1. **Unit Tests (`packages/shared` — Vitest):** Free-Flow vs. Strict Word Lock typing transitions, WPM / Net WPM / accuracy math edge cases, deterministic prompt generation across seeds, Zod schema validation, HMAC signing/verification.
-2. **Real-Time Actor Tests (`apps/realtime` — Vitest + `@cloudflare/vitest-pool-workers`):** 8-player room cap (`ROOM_FULL`), Strict Word Lock completion validation, 10s disconnect grace + DNF, private host auto-transfer, public Quick-Match & auto-start countdown, idle alarm cleanup, signed settlement payload generation.
+2. **Real-Time Actor Tests (`apps/realtime` — Vitest + `@cloudflare/vitest-pool-workers`):** 4-player room cap (`ROOM_FULL`), Strict Word Lock completion validation, 10s disconnect grace + DNF, private host auto-transfer, public Quick-Match & auto-start countdown, idle alarm cleanup, signed settlement payload generation.
 3. **API & DB Integration Tests (`apps/web` — Vitest):** Personal Best upsert (keeps higher WPM, ignores lower), rolling 25-match pruning, Single Player accuracy floor (`< 85%` rejected from leaderboard), plausibility ceiling flagging (`> 260 WPM`), Pro layout entitlement enforcement (`403` for free users), HMAC verification on internal settlement endpoint.
 4. **End-to-End Tests (Playwright):** Guest completes a Single Player sprint and views post-match chart; two browser contexts create and join a Private Room via 6-char room code and race to completion; Global Leaderboard renders filtered tabs; Pro Layout Preview works without login.
 
@@ -292,7 +292,7 @@ Per user direction, **base website development ships first**, and **real-time mu
 2. **Phase 2 — Accounts, Persistence, Global Leaderboard & CI/CD:**
    - Neon PostgreSQL + Drizzle migrations (`users`, `user_preferences`, `user_stats`, bounded `leaderboard_entries`, rolling-25 `recent_matches`), Better Auth (Google + GitHub OAuth), signed Single-Player settlement (`/api/singleplayer/start` & `/finish`), Global Leaderboard (`/leaderboard`), Profile & Match History (`/profile`), Pro entitlement gating (`/api/preferences`), GitHub Actions CI + Playwright E2E + Vercel deployment.
 3. **Phase 3 — Real-Time Multiplayer (Later Phase — Cloudflare Durable Objects):**
-   - `apps/realtime` Cloudflare Workers (`RoomDO` with WebSocket Hibernation API + `LobbyDirectoryDO`), `/api/realtime/token` JWT bridge, `/api/internal/matches/settle` HMAC settlement, `/multiplayer` Quick Play + Public Lobby Browser + Private Room creation, `/room/[code]` live 8-player Strict Word Lock race UI + Pacer Bot, Durable Object actor tests + 2-tab Playwright E2E + Cloudflare Workers deployment.
+   - `apps/realtime` Cloudflare Workers (`RoomDO` with WebSocket Hibernation API + `LobbyDirectoryDO`), `/api/realtime/token` JWT bridge, `/api/internal/matches/settle` HMAC settlement, `/multiplayer` Quick Play + Public Lobby Browser + Private Room creation, `/room/[code]` live 4-player Strict Word Lock race UI + Pacer Bot, Durable Object actor tests + 2-tab Playwright E2E + Cloudflare Workers deployment.
 4. **Phase 4 — Portfolio Polish & Post-v1 Roadmap:**
    - `ARCHITECTURE.md` with ADRs & benchmarks; optional future phases for Stripe Checkout/webhooks (wiring `plan: 'pro'`), Multi-Round Escalating Series, Party Mutators, and Upstash Redis leaderboard caching.
 
@@ -303,7 +303,7 @@ Per user direction, **base website development ships first**, and **real-time mu
 ### Calls Made During Design (Reviewable by User)
 - Single Player accuracy floor for Global Leaderboard set to **≥ 85.00% (`8500` bps)** and plausibility ceiling set to **260.0 WPM (`2600` tenths)**.
 - Free-Flow backspacing scoped to the **current word** for clean deterministic typing state.
-- Rolling match history capped at **25 matches per user**; room idle cleanup alarm set to **5 minutes**; disconnect grace window set to **10 seconds**; public room auto-start set to **10 seconds** (3 seconds when 8/8 full); public room post-match podium timer set to **15 seconds** (closing & delisting automatically if ≤ 1 human remains); max race timeout set to **3 minutes**.
+- Rolling match history capped at **25 matches per user**; room idle cleanup alarm set to **5 minutes**; disconnect grace window set to **10 seconds**; public room auto-start set to **10 seconds** (3 seconds when 4/4 full); public room post-match podium timer set to **15 seconds** (closing & delisting automatically if ≤ 1 human remains); max race timeout set to **3 minutes**.
 - Progress update throttle set to **per completed word or 250ms** (hard server rate limit: 10 msg/sec).
 - Better Auth configured for **Google + GitHub** OAuth out of the box.
 

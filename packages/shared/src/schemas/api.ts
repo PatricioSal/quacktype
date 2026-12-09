@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  CustomPresetsArraySchema,
   DisplayNameSchema,
   LayoutConfigSchema,
   PlanSchema,
@@ -44,8 +43,32 @@ export type SinglePlayerStartResponse = z.infer<
   typeof SinglePlayerStartResponseSchema
 >;
 
+export const SinglePlayerBeginRequestSchema = z.object({
+  token: z.string().min(1),
+});
+export type SinglePlayerBeginRequest = z.infer<
+  typeof SinglePlayerBeginRequestSchema
+>;
+
+export const SinglePlayerBeginTokenPayloadSchema = z.object({
+  sessionId: z.uuid(),
+  userId: z.string().min(1),
+  beganAt: z.number().int().nonnegative(),
+});
+export type SinglePlayerBeginTokenPayload = z.infer<
+  typeof SinglePlayerBeginTokenPayloadSchema
+>;
+
+export const SinglePlayerBeginResponseSchema = z.object({
+  beginToken: z.string().min(1),
+});
+export type SinglePlayerBeginResponse = z.infer<
+  typeof SinglePlayerBeginResponseSchema
+>;
+
 export const SinglePlayerFinishRequestSchema = z.object({
   token: z.string().min(1),
+  beginToken: z.string().min(1),
   correctChars: z.number().int().nonnegative().max(50_000),
   totalTypedChars: z.number().int().nonnegative().max(50_000),
   correctKeystrokes: z.number().int().nonnegative().max(50_000),
@@ -104,7 +127,6 @@ export type LeaderboardResponse = z.infer<typeof LeaderboardResponseSchema>;
 export const PreferencesUpdateRequestSchema = z.object({
   visualSettings: VisualSettingsSchema.optional(),
   activeLayout: LayoutConfigSchema.optional(),
-  customPresets: CustomPresetsArraySchema.optional(),
   displayName: DisplayNameSchema.optional(),
 });
 export type PreferencesUpdateRequest = z.infer<
@@ -114,7 +136,6 @@ export type PreferencesUpdateRequest = z.infer<
 export const PreferencesResponseSchema = z.object({
   visualSettings: VisualSettingsSchema,
   activeLayout: LayoutConfigSchema,
-  customPresets: CustomPresetsArraySchema,
   displayName: z.string().min(1),
   plan: PlanSchema,
   role: UserRoleSchema,

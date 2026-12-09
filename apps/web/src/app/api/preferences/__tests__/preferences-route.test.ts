@@ -7,7 +7,6 @@ import {
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
   PreferencesResponseSchema,
-  type CustomLayoutPreset,
   type LayoutConfig,
   type Plan,
   type UserRole,
@@ -98,15 +97,6 @@ function makeCustomLayout(overrides: Partial<LayoutConfig> = {}): LayoutConfig {
   };
 }
 
-function makeCustomPresets(count: number): CustomLayoutPreset[] {
-  return Array.from({ length: count }, (_, idx) => ({
-    name: `Preset ${idx + 1}`,
-    config: makeCustomLayout({
-      typingBoxWidth: idx % 2 === 0 ? "narrow" : "wide",
-    }),
-  }));
-}
-
 describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postgres)", () => {
   let client: PGlite;
   let db: AppDatabase;
@@ -160,6 +150,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
         new Request("http://localhost:3000/api/preferences", { method: "GET" }),
       );
       expect(routeGet.status).toBe(401);
+      expect(routeGet.headers.get("cache-control")).toBe("no-store");
       expect(await routeGet.json()).toEqual({ error: "UNAUTHORIZED" });
 
       const routePut = await preferencesRoutePut(
@@ -170,6 +161,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
         }),
       );
       expect(routePut.status).toBe(401);
+      expect(routePut.headers.get("cache-control")).toBe("no-store");
       expect(await routePut.json()).toEqual({ error: "UNAUTHORIZED" });
     } finally {
       if (originalDbUrl === undefined) {
@@ -206,13 +198,13 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(res.body).toEqual({
       visualSettings: DEFAULT_VISUAL_SETTINGS,
       activeLayout: DEFAULT_LAYOUT_CONFIG,
-      customPresets: [],
       displayName: "FreeRunner",
       plan: "free",
       role: "user",
     });
+    expect("customPresets" in res.body).toBe(false);
 
-    // Also verifies fallback to users.name when users.displayName is null
+    // Also verifies fallback to users.name when users.displayName is null, and Player (never email) when both are blank
     const noDisplayUser = await seedUser(db, {
       id: "user-no-display",
       name: "Fallback Name",
@@ -225,6 +217,18 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     if (fallbackRes.status !== 200) throw new Error("Expected 200");
     expect(fallbackRes.body.displayName).toBe("Fallback Name");
     expect(fallbackRes.body.plan).toBe("pro");
+
+    const blankNamesUser = await seedUser(db, {
+      id: "user-blank-names",
+      name: "   ",
+      displayName: null,
+      email: "hidden@example.com",
+      plan: "free",
+    });
+    const blankNamesRes = await handleGetPreferences({ db, session: blankNamesUser });
+    expect(blankNamesRes.status).toBe(200);
+    if (blankNamesRes.status !== 200) throw new Error("Expected 200");
+    expect(blankNamesRes.body.displayName).toBe("Player");
   });
 
   it("allows free users to save visualSettings, displayName, and built-in arena preset, and persists them", async () => {
@@ -241,7 +245,6 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       {
         visualSettings: updatedVisual,
         activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
-        customPresets: [],
         displayName: "  SpeedyFree  ",
       },
       { db, session: freeUser },
@@ -254,7 +257,6 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(putRes.body).toEqual({
       visualSettings: updatedVisual,
       activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
-      customPresets: [],
       displayName: "SpeedyFree",
       plan: "free",
       role: "user",
@@ -281,7 +283,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(dbPref?.activeLayout).toEqual(BUILT_IN_LAYOUT_PRESETS.arena);
   });
 
-  it("Review Focus #3: rejects free user custom layout, non-empty customPresets, smuggled built-in fields, and stale pro session with 403 PRO_REQUIRED without mutating Postgres", async () => {
+  it("Review Focus #3: rejects free user custom layout, smuggled built-in fields, and stale pro session with 403 PRO_REQUIRED without mutating Postgres", async () => {
     // Seed an initial saved preference row so we can prove Postgres stays untouched
     const initialVisual: VisualSettings = {
       ...DEFAULT_VISUAL_SETTINGS,
@@ -319,24 +321,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       },
     });
 
-    // Case 2: non-empty customPresets
-    const customPresetsRes = await handleUpdatePreferences(
-      {
-        visualSettings: attemptedVisual,
-        customPresets: makeCustomPresets(1),
-        displayName: "ShouldNotSave2",
-      },
-      { db, session: freeUser },
-    );
-    expect(customPresetsRes).toEqual({
-      status: 403,
-      body: {
-        error: "Pro subscription required for custom layouts",
-        code: "PRO_REQUIRED",
-      },
-    });
-
-    // Case 3: smuggled custom field disguised under presetId: "minimal"
+    // Case 2: smuggled custom field disguised under presetId: "minimal"
     const smuggledMinimalRes = await handleUpdatePreferences(
       {
         visualSettings: attemptedVisual,
@@ -425,12 +410,11 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       .where(eq(userPreferences.userId, freeUser.id));
     expect(dbPref?.visualSettings).toEqual(initialVisual);
     expect(dbPref?.activeLayout).toEqual(BUILT_IN_LAYOUT_PRESETS.minimal);
-    expect(dbPref?.customPresets).toEqual([]);
+    expect("customPresets" in (dbPref ?? {})).toBe(false);
   });
 
-  it("allows Pro users to save custom activeLayout and up to 5 named customPresets, and round-trips via GET", async () => {
+  it("allows Pro users to save custom activeLayout and round-trips via GET", async () => {
     const customLayout = makeCustomLayout();
-    const fivePresets = makeCustomPresets(5);
     const proVisual: VisualSettings = {
       ...DEFAULT_VISUAL_SETTINGS,
       theme: "warm-sand",
@@ -441,7 +425,6 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       {
         visualSettings: proVisual,
         activeLayout: customLayout,
-        customPresets: fivePresets,
         displayName: "GrandMaster",
       },
       { db, session: proUser },
@@ -454,13 +437,12 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(putRes.body).toEqual({
       visualSettings: proVisual,
       activeLayout: customLayout,
-      customPresets: fivePresets,
       displayName: "GrandMaster",
       plan: "pro",
       role: "user",
     });
 
-    // Partial update preserves existing activeLayout & customPresets
+    // Partial update preserves existing activeLayout
     const partialRes = await handleUpdatePreferences(
       {
         visualSettings: { ...proVisual, soundEnabled: true },
@@ -471,7 +453,6 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     if (partialRes.status !== 200) throw new Error("Expected 200");
     expect(partialRes.body.visualSettings.soundEnabled).toBe(true);
     expect(partialRes.body.activeLayout).toEqual(customLayout);
-    expect(partialRes.body.customPresets).toEqual(fivePresets);
     expect(partialRes.body.displayName).toBe("GrandMaster");
 
     // Round-trip via GET
@@ -511,15 +492,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
     expect(getRes.body.activeLayout).toEqual(customLayout);
   });
 
-  it("rejects invalid payloads (6 customPresets, invalid displayName, malformed shapes) with 400 without mutating Postgres", async () => {
-    const sixPresetsRes = await handleUpdatePreferences(
-      {
-        customPresets: makeCustomPresets(6),
-      },
-      { db, session: proUser },
-    );
-    expect(sixPresetsRes.status).toBe(400);
-
+  it("rejects invalid payloads (invalid displayName, malformed shapes) with 400 without mutating Postgres", async () => {
     const shortNameRes = await handleUpdatePreferences(
       {
         displayName: "x",

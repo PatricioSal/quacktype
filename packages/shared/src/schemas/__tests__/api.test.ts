@@ -14,6 +14,9 @@ import {
   ProfileResponseSchema,
   RecentMatchDtoSchema,
   RoomTypeSchema,
+  SinglePlayerBeginRequestSchema,
+  SinglePlayerBeginResponseSchema,
+  SinglePlayerBeginTokenPayloadSchema,
   SinglePlayerFinishRequestSchema,
   SinglePlayerFinishResponseSchema,
   SinglePlayerStartRequestSchema,
@@ -91,9 +94,49 @@ describe("Phase 2 API Schemas", () => {
     ).toBe(false);
   });
 
+  it("validates SinglePlayerBeginRequestSchema, SinglePlayerBeginTokenPayloadSchema, and SinglePlayerBeginResponseSchema", () => {
+    expect(
+      SinglePlayerBeginRequestSchema.parse({ token: "signed.start.token" }),
+    ).toEqual({ token: "signed.start.token" });
+    expect(SinglePlayerBeginRequestSchema.safeParse({ token: "" }).success).toBe(
+      false,
+    );
+
+    const beginPayload = {
+      sessionId: "550e8400-e29b-41d4-a716-446655440000",
+      userId: "user_123",
+      beganAt: 1733400005000,
+    };
+    expect(SinglePlayerBeginTokenPayloadSchema.parse(beginPayload)).toEqual(
+      beginPayload,
+    );
+    expect(
+      SinglePlayerBeginTokenPayloadSchema.safeParse({
+        ...beginPayload,
+        sessionId: "not-a-uuid",
+      }).success,
+    ).toBe(false);
+    expect(
+      SinglePlayerBeginTokenPayloadSchema.safeParse({
+        ...beginPayload,
+        beganAt: -1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      SinglePlayerBeginResponseSchema.parse({
+        beginToken: "signed.begin.token",
+      }),
+    ).toEqual({ beginToken: "signed.begin.token" });
+    expect(
+      SinglePlayerBeginResponseSchema.safeParse({ beginToken: "" }).success,
+    ).toBe(false);
+  });
+
   it("validates SinglePlayerFinishRequestSchema and SinglePlayerFinishResponseSchema", () => {
     const validFinish = {
       token: "signed.token",
+      beginToken: "signed.begin.token",
       correctChars: 145,
       totalTypedChars: 150,
       correctKeystrokes: 148,
@@ -111,6 +154,7 @@ describe("Phase 2 API Schemas", () => {
 
     const withoutTelemetry = {
       token: "signed.token",
+      beginToken: "signed.begin.token",
       correctChars: 0,
       totalTypedChars: 0,
       correctKeystrokes: 0,
@@ -120,6 +164,17 @@ describe("Phase 2 API Schemas", () => {
     expect(SinglePlayerFinishRequestSchema.parse(withoutTelemetry)).toEqual(
       withoutTelemetry,
     );
+
+    expect(
+      SinglePlayerFinishRequestSchema.safeParse({
+        token: "signed.token",
+        correctChars: 0,
+        totalTypedChars: 0,
+        correctKeystrokes: 0,
+        totalKeystrokes: 0,
+        clientDurationMs: 0,
+      }).success,
+    ).toBe(false);
 
     expect(
       SinglePlayerFinishRequestSchema.safeParse({
@@ -218,24 +273,11 @@ describe("Phase 2 API Schemas", () => {
       visualSettings: DEFAULT_VISUAL_SETTINGS,
       activeLayout: DEFAULT_LAYOUT_CONFIG,
       displayName: "  ProTyper_1 ",
-      customPresets: [
-        {
-          name: "Focus",
-          config: { ...DEFAULT_LAYOUT_CONFIG, presetId: "custom" as const },
-        },
-      ],
     };
     const parsed = PreferencesUpdateRequestSchema.parse(validUpdate);
     expect(parsed.displayName).toBe("ProTyper_1");
-
-    const sixPresets = Array.from({ length: 6 }, (_, i) => ({
-      name: `Preset ${i + 1}`,
-      config: { ...DEFAULT_LAYOUT_CONFIG, presetId: "custom" as const },
-    }));
-    expect(
-      PreferencesUpdateRequestSchema.safeParse({ customPresets: sixPresets })
-        .success,
-    ).toBe(false);
+    expect("customPresets" in PreferencesUpdateRequestSchema.shape).toBe(false);
+    expect("customPresets" in PreferencesResponseSchema.shape).toBe(false);
 
     expect(
       PreferencesUpdateRequestSchema.safeParse({ displayName: "x" }).success,
@@ -249,7 +291,6 @@ describe("Phase 2 API Schemas", () => {
       PreferencesResponseSchema.parse({
         visualSettings: DEFAULT_VISUAL_SETTINGS,
         activeLayout: DEFAULT_LAYOUT_CONFIG,
-        customPresets: [],
         displayName: "ProTyper_1",
         plan: "free",
         role: "user",
@@ -260,7 +301,6 @@ describe("Phase 2 API Schemas", () => {
       PreferencesResponseSchema.safeParse({
         visualSettings: DEFAULT_VISUAL_SETTINGS,
         activeLayout: DEFAULT_LAYOUT_CONFIG,
-        customPresets: [],
         displayName: "ProTyper_1",
         plan: "free",
         role: "superadmin",

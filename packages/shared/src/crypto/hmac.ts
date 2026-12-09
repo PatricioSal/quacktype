@@ -1,88 +1,15 @@
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder("utf-8", { fatal: true });
+import {
+  bytesToHex,
+  constantTimeEqual,
+  decodeJsonBase64Url,
+  encodeBase64Url,
+  getSubtleCrypto,
+  hexToBytes,
+  importHmacKey,
+  utf8Encoder,
+} from "./encoding";
 
-const SHA256_HEX_REGEX = /^[0-9a-fA-F]{64}$/;
-const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
-
-function getSubtleCrypto(): SubtleCrypto {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) {
-    throw new Error("Web Crypto SubtleCrypto is unavailable in this runtime");
-  }
-  return subtle;
-}
-
-async function importHmacKey(secret: string): Promise<CryptoKey> {
-  return getSubtleCrypto().importKey(
-    "raw",
-    textEncoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  let hex = "";
-  for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return hex;
-}
-
-function hexToBytes(hex: string): Uint8Array | null {
-  if (!SHA256_HEX_REGEX.test(hex)) {
-    return null;
-  }
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return bytes;
-}
-
-function encodeBase64Url(input: string): string {
-  const bytes = textEncoder.encode(input);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
-function decodeBase64Url(encoded: string): string | null {
-  if (!BASE64URL_REGEX.test(encoded) || encoded.length % 4 === 1) {
-    return null;
-  }
-  const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
-  const paddingNeeded = (4 - (base64.length % 4)) % 4;
-  const padded = base64 + "=".repeat(paddingNeeded);
-
-  try {
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return textDecoder.decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i]! ^ b[i]!;
-  }
-  return diff === 0;
-}
+const SHA256_BYTES = 32;
 
 /**
  * Signs a UTF-8 string payload with HMAC-SHA256 using Web Crypto and returns a lowercase hex digest.
@@ -94,11 +21,11 @@ export async function signHmacSha256(
   if (!secret) {
     throw new Error("HMAC secret must not be empty");
   }
-  const key = await importHmacKey(secret);
+  const key = await importHmacKey(secret, ["sign"]);
   const signature = await getSubtleCrypto().sign(
     "HMAC",
     key,
-    textEncoder.encode(payload),
+    utf8Encoder.encode(payload),
   );
   return bytesToHex(new Uint8Array(signature));
 }
@@ -115,15 +42,15 @@ export async function verifyHmacSha256(
   if (!secret) {
     return false;
   }
-  const providedBytes = hexToBytes(signatureHex);
+  const providedBytes = hexToBytes(signatureHex, SHA256_BYTES);
   if (!providedBytes) {
     return false;
   }
-  const key = await importHmacKey(secret);
+  const key = await importHmacKey(secret, ["sign"]);
   const expectedBuffer = await getSubtleCrypto().sign(
     "HMAC",
     key,
-    textEncoder.encode(payload),
+    utf8Encoder.encode(payload),
   );
   const expectedBytes = new Uint8Array(expectedBuffer);
   return constantTimeEqual(expectedBytes, providedBytes);
@@ -165,14 +92,5 @@ export async function verifySignedToken<T>(
     return null;
   }
 
-  const decoded = decodeBase64Url(payloadSegment);
-  if (decoded === null) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(decoded) as T;
-  } catch {
-    return null;
-  }
+  return decodeJsonBase64Url(payloadSegment) as T | null;
 }

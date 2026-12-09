@@ -4,6 +4,7 @@ import type { Plan, UserRole } from "@typing-game/shared";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import type { AuthInstance } from "./auth";
+import { resolveDisplayName } from "./display-name";
 import type { AuthenticatedUser } from "./session";
 
 const defaultBaseURL =
@@ -40,10 +41,10 @@ function useBrowserAuthSession(): AuthSessionState {
     return { user: null, isPending };
   }
 
-  const displayName =
-    (typeof rawUser.displayName === "string" && rawUser.displayName.trim()) ||
-    (typeof rawUser.name === "string" && rawUser.name.trim()) ||
-    rawUser.email;
+  const displayName = resolveDisplayName(
+    typeof rawUser.displayName === "string" ? rawUser.displayName : null,
+    typeof rawUser.name === "string" ? rawUser.name : null,
+  );
   const plan: Plan = rawUser.plan === "pro" ? "pro" : "free";
   const role: UserRole = rawUser.role === "admin" ? "admin" : "user";
 

@@ -9,51 +9,17 @@ import {
   type LeaderboardResponse,
   type MatchMode,
 } from "@typing-game/shared";
-import { signIn, useAuthSession } from "@/lib/auth-client";
-
-const DIFFICULTY_OPTIONS: readonly { id: Difficulty; label: string }[] = [
-  { id: "easy", label: "Easy" },
-  { id: "medium", label: "Medium" },
-  { id: "hard", label: "Hard" },
-];
-
-const MODE_OPTIONS: readonly { id: MatchMode; label: string }[] = [
-  { id: "single", label: "Solo" },
-  { id: "multiplayer", label: "Multiplayer" },
-];
-
-const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
-function formatWpm(wpmTenths: number): string {
-  return (wpmTenths / 10).toFixed(1);
-}
-
-function formatAccuracy(accuracyBps: number): string {
-  return `${(accuracyBps / 100).toFixed(1)}%`;
-}
-
-function formatAchievedDate(isoString: string): string {
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) {
-    return "—";
-  }
-  return DATE_FORMATTER.format(parsed);
-}
-
-function getDifficultyLabel(difficulty: Difficulty): string {
-  return (
-    DIFFICULTY_OPTIONS.find((item) => item.id === difficulty)?.label ??
-    difficulty
-  );
-}
-
-function getModeLabel(mode: MatchMode): string {
-  return MODE_OPTIONS.find((item) => item.id === mode)?.label ?? mode;
-}
+import { useAuthSession } from "@/lib/auth-client";
+import {
+  DIFFICULTY_OPTIONS,
+  MODE_OPTIONS,
+  formatAccuracy,
+  formatDate,
+  formatWpm,
+  getDifficultyLabel,
+  getModeLabel,
+} from "@/lib/format";
+import { startSocialSignIn, type SocialSignInProvider } from "@/lib/sign-in";
 
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
@@ -106,6 +72,7 @@ export function LeaderboardView() {
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState<number>(0);
 
   useEffect(() => {
@@ -161,10 +128,12 @@ export function LeaderboardView() {
     };
   }, [difficulty, mode, currentUserId, reloadToken]);
 
-  function handleSocialSignIn(provider: "github" | "google") {
-    void Promise.resolve(signIn.social({ provider })).catch(() => {
-      // Better Auth handles redirect/callback errors.
-    });
+  async function handleSocialSignIn(provider: SocialSignInProvider) {
+    setSignInError(null);
+    const errorMessage = await startSocialSignIn(provider);
+    if (errorMessage) {
+      setSignInError(errorMessage);
+    }
   }
 
   const activeDifficultyLabel = getDifficultyLabel(difficulty);
@@ -280,20 +249,28 @@ export function LeaderboardView() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleSocialSignIn("github")}
+                onClick={() => void handleSocialSignIn("github")}
                 className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 GitHub
               </button>
               <button
                 type="button"
-                onClick={() => handleSocialSignIn("google")}
+                onClick={() => void handleSocialSignIn("google")}
                 className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 Google
               </button>
             </div>
           </div>
+          {signInError ? (
+            <p
+              role="alert"
+              className="rounded border border-[var(--error)]/40 bg-[var(--error)]/10 px-2.5 py-1.5 text-xs text-[var(--error)]"
+            >
+              {signInError}
+            </p>
+          ) : null}
           <p className="text-[11px] text-[var(--muted)]">
             13+ (16+ in the EEA/UK) ·{" "}
             <Link
@@ -405,7 +382,7 @@ export function LeaderboardView() {
                       {formatAccuracy(entry.accuracyBps)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-[var(--muted)]">
-                      {formatAchievedDate(entry.achievedAt)}
+                      {formatDate(entry.achievedAt)}
                     </td>
                   </tr>
                 );
