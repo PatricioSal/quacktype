@@ -8,7 +8,8 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
     "@typing-game/shared": "workspace:*",
