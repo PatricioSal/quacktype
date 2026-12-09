@@ -1,11 +1,14 @@
 import {
   DuckCosmeticsSchema,
+  getDeterministicDuck,
   type Difficulty,
   type DuckCosmetics,
   type LeaderboardEntryDto,
   type LeaderboardResponse,
   type MatchMode,
+  type PlayerSearchResponse,
   type ProfileResponse,
+  type PublicPlayerProfileResponse,
   type RoomType,
   type TelemetrySummary,
   type VisualSettings,
@@ -16,6 +19,7 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   lt,
   notInArray,
   or,
@@ -410,6 +414,7 @@ export async function getUserProfile(
       image: userRow.image ?? null,
       plan: userRow.plan === "pro" ? "pro" : "free",
       role: userRow.role === "admin" ? "admin" : "user",
+      profilePublic: Boolean(userRow.profilePublic),
     },
     stats: {
       gamesPlayed: statsRow?.gamesPlayed ?? 0,
@@ -438,6 +443,190 @@ export async function getUserProfile(
       playerCount: row.playerCount,
       flagged: row.flagged,
       createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
+/**
+ * Fetches a privacy-hardened public player profile using an explicit non-PII
+ * column allowlist. Returns `null` when the user does not exist or has set
+ * `profilePublic` to `false`.
+ */
+export async function getPublicPlayerProfile(
+  db: AppDatabase,
+  userId: string,
+): Promise<PublicPlayerProfileResponse | null> {
+  const [userRow] = await db
+    .select({
+      id: users.id,
+      displayName: users.displayName,
+      name: users.name,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .where(and(eq(users.id, userId), eq(users.profilePublic, true)))
+    .limit(1);
+
+  if (!userRow) {
+    return null;
+  }
+
+  const [prefRows, statsRows, pbRows, matchRows] = await Promise.all([
+    db
+      .select({
+        visualSettings: userPreferences.visualSettings,
+      })
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .limit(1),
+    db
+      .select({
+        cleanGamesPlayed: userStats.cleanGamesPlayed,
+        multiplayerWins: userStats.multiplayerWins,
+        totalWordsTyped: userStats.totalWordsTyped,
+        avgWpmTenths: userStats.avgWpmTenths,
+      })
+      .from(userStats)
+      .where(eq(userStats.userId, userId))
+      .limit(1),
+    db
+      .select({
+        difficulty: leaderboardEntries.difficulty,
+        mode: leaderboardEntries.mode,
+        bestWpmTenths: leaderboardEntries.bestWpmTenths,
+        accuracyBps: leaderboardEntries.accuracyBps,
+        achievedAt: leaderboardEntries.achievedAt,
+      })
+      .from(leaderboardEntries)
+      .where(eq(leaderboardEntries.userId, userId))
+      .orderBy(
+        asc(leaderboardEntries.mode),
+        asc(leaderboardEntries.difficulty),
+      ),
+    db
+      .select({
+        mode: recentMatches.mode,
+        difficulty: recentMatches.difficulty,
+        isRanked: recentMatches.isRanked,
+        wpmTenths: recentMatches.wpmTenths,
+        grossWpmTenths: recentMatches.grossWpmTenths,
+        accuracyBps: recentMatches.accuracyBps,
+        durationMs: recentMatches.durationMs,
+        placement: recentMatches.placement,
+        playerCount: recentMatches.playerCount,
+        createdAt: recentMatches.createdAt,
+      })
+      .from(recentMatches)
+      .where(
+        and(
+          eq(recentMatches.userId, userId),
+          eq(recentMatches.flagged, false),
+          inArray(recentMatches.roomType, ["solo", "public"]),
+        ),
+      )
+      .orderBy(desc(recentMatches.createdAt), desc(recentMatches.id))
+      .limit(MAX_RECENT_MATCHES_PER_USER),
+  ]);
+
+  const prefRow = prefRows[0];
+  const statsRow = statsRows[0];
+  const duck =
+    extractDuckCosmetics(prefRow?.visualSettings) ??
+    getDeterministicDuck(userRow.id);
+
+  return {
+    player: {
+      id: userRow.id,
+      displayName: resolveDisplayName(userRow.displayName, userRow.name),
+      duck,
+      memberSince: userRow.createdAt.toISOString().slice(0, 7),
+    },
+    stats: {
+      gamesPlayed: statsRow?.cleanGamesPlayed ?? 0,
+      multiplayerWins: statsRow?.multiplayerWins ?? 0,
+      totalWordsTyped: statsRow?.totalWordsTyped ?? 0,
+      avgWpmTenths: statsRow?.avgWpmTenths ?? 0,
+    },
+    personalBests: pbRows.map((row) => ({
+      difficulty: row.difficulty,
+      mode: row.mode,
+      bestWpmTenths: row.bestWpmTenths,
+      accuracyBps: row.accuracyBps,
+      achievedAt: row.achievedAt.toISOString(),
+    })),
+    recentMatches: matchRows.map((row) => ({
+      mode: row.mode,
+      difficulty: row.difficulty,
+      isRanked: row.isRanked,
+      wpmTenths: row.wpmTenths,
+      grossWpmTenths: row.grossWpmTenths,
+      accuracyBps: row.accuracyBps,
+      durationMs: row.durationMs,
+      placement: row.placement ?? null,
+      playerCount: row.playerCount,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
+/**
+ * Searches public player profiles strictly against the resolved public
+ * display name (never email or hidden raw OAuth names), escaping SQL LIKE
+ * metacharacters.
+ */
+export async function searchPublicPlayers(
+  db: AppDatabase,
+  params: { query: string; limit: number },
+): Promise<PlayerSearchResponse> {
+  const escaped = params.query.replace(/[\\%_]/g, "\\$&");
+  const pattern = `%${escaped}%`;
+
+  const publicNameSql = sql<string>`COALESCE(NULLIF(BTRIM(${users.displayName}), ''), NULLIF(BTRIM(${users.name}), ''), 'Player')`;
+  const bestWpmSubquery = sql<
+    number | null
+  >`(SELECT MAX(le.best_wpm_tenths) FROM leaderboard_entries le WHERE le.user_id = ${users.id})`;
+
+  const rows = await db
+    .select({
+      id: users.id,
+      displayName: users.displayName,
+      name: users.name,
+      visualSettings: userPreferences.visualSettings,
+      cleanGamesPlayed: userStats.cleanGamesPlayed,
+      avgWpmTenths: userStats.avgWpmTenths,
+      bestWpmTenths: bestWpmSubquery,
+    })
+    .from(users)
+    .leftJoin(userPreferences, eq(userPreferences.userId, users.id))
+    .leftJoin(userStats, eq(userStats.userId, users.id))
+    .where(
+      and(
+        eq(users.profilePublic, true),
+        sql`${publicNameSql} ILIKE ${pattern} ESCAPE '\\'`,
+      ),
+    )
+    .orderBy(
+      sql`${bestWpmSubquery} DESC NULLS LAST`,
+      desc(sql`COALESCE(${userStats.cleanGamesPlayed}, 0)`),
+      asc(publicNameSql),
+      asc(users.id),
+    )
+    .limit(params.limit);
+
+  return {
+    query: params.query,
+    players: rows.map((row) => ({
+      id: row.id,
+      displayName: resolveDisplayName(row.displayName, row.name),
+      duck:
+        extractDuckCosmetics(row.visualSettings) ??
+        getDeterministicDuck(row.id),
+      gamesPlayed: row.cleanGamesPlayed ?? 0,
+      avgWpmTenths: row.avgWpmTenths ?? 0,
+      bestWpmTenths:
+        row.bestWpmTenths !== null && row.bestWpmTenths !== undefined
+          ? Number(row.bestWpmTenths)
+          : null,
     })),
   };
 }

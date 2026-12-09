@@ -88,7 +88,7 @@ export default function PrivacyPage() {
 
         <section className="space-y-2.5">
           <h2 className="text-base font-semibold text-[var(--text)]">
-            3. Public Leaderboard Visibility
+            3. Public Leaderboard &amp; Player Profile Visibility
           </h2>
           <p className="text-sm leading-relaxed text-[var(--muted)]">
             Your display name and ranked Personal Best scores appear publicly on
@@ -99,8 +99,30 @@ export default function PrivacyPage() {
             >
               Leaderboard
             </Link>
-            . Your email address is never displayed publicly on leaderboards or
-            in multiplayer lobbies.
+            . Signed-in accounts also have a public player profile discoverable
+            via player search and leaderboard links, showing only your display
+            name, duck cosmetics, join month/year, clean lifetime stats,
+            personal bests, and recent solo or public matches.
+          </p>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            Your email address, OAuth avatar URL, subscription plan, role,
+            private room matches, and flagged runs or keystroke telemetry are
+            never displayed publicly. You can hide your public profile and
+            match history from search and profile pages at any time in your{" "}
+            <Link
+              href="/profile"
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              Profile
+            </Link>{" "}
+            or{" "}
+            <Link
+              href="/settings"
+              className="text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              Settings
+            </Link>
+            .
           </p>
         </section>
 

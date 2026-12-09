@@ -181,6 +181,7 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
       image: null,
       plan: "pro",
       role: "user",
+      profilePublic: true,
     });
 
     expect(res.body.stats.gamesPlayed).toBe(27);

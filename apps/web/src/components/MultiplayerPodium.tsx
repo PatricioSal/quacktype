@@ -10,6 +10,7 @@ import {
   type RoomSnapshot,
 } from "@typing-game/shared";
 import {
+  extractPublicPlayerUserId,
   formatAccuracy,
   formatDurationSeconds,
   formatWpm,
@@ -176,6 +177,7 @@ export function MultiplayerPodium({
             const isFirst = place === 1;
             const isSecond = place === 2;
             const isSelf = player.playerId === room.selfPlayerId;
+            const publicUserId = extractPublicPlayerUserId(player);
             const topAccent = isFirst
               ? "border-t-2 border-t-[#facc15]"
               : isSecond
@@ -200,7 +202,18 @@ export function MultiplayerPodium({
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-[var(--text)]">
-                    {isSelf ? "You" : player.displayName}
+                    {isSelf ? (
+                      "You"
+                    ) : publicUserId ? (
+                      <Link
+                        href={`/players/${encodeURIComponent(publicUserId)}`}
+                        className="transition-colors hover:text-[var(--accent)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      >
+                        {player.displayName}
+                      </Link>
+                    ) : (
+                      player.displayName
+                    )}
                   </p>
                   <p className="text-xs tabular-nums text-[var(--muted)]">
                     {formatWpm(player.wpmTenths)} WPM ·{" "}
@@ -235,6 +248,7 @@ export function MultiplayerPodium({
             <tbody className="divide-y divide-[var(--border)]">
               {sorted.map((player) => {
                 const isSelf = player.playerId === room.selfPlayerId;
+                const publicUserId = extractPublicPlayerUserId(player);
                 const placeLabel = formatPlacement(
                   player.placement,
                   player.status,
@@ -251,15 +265,28 @@ export function MultiplayerPodium({
                     </td>
                     <td className="px-3.5 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`font-medium ${
-                            isSelf
-                              ? "text-[var(--accent)]"
-                              : "text-[var(--text)]"
-                          }`}
-                        >
-                          {player.displayName}
-                        </span>
+                        {publicUserId ? (
+                          <Link
+                            href={`/players/${encodeURIComponent(publicUserId)}`}
+                            className={`font-medium transition-colors hover:text-[var(--accent)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                              isSelf
+                                ? "text-[var(--accent)]"
+                                : "text-[var(--text)]"
+                            }`}
+                          >
+                            {player.displayName}
+                          </Link>
+                        ) : (
+                          <span
+                            className={`font-medium ${
+                              isSelf
+                                ? "text-[var(--accent)]"
+                                : "text-[var(--text)]"
+                            }`}
+                          >
+                            {player.displayName}
+                          </span>
+                        )}
                         {isSelf ? (
                           <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                             You

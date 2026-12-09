@@ -491,4 +491,69 @@ describe("ProfileView", () => {
     expect(alert).toHaveTextContent("OAuth sign-in rejected");
     expect(signInSocialMock).toHaveBeenCalledWith({ provider: "github" });
   });
+
+  it("toggles Public profile & match history via PUT /api/preferences, updates View public profile link, and surfaces errors", async () => {
+    useAuthSessionMock.mockReturnValue({
+      user: {
+        id: "user-1",
+        email: "ada@example.com",
+        displayName: "AdaLovelace",
+        image: null,
+        plan: "pro",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    fetchMock
+      .mockResolvedValueOnce(
+        mockFetchJson(
+          makeProfileResponse({
+            user: {
+              id: "user-1",
+              email: "ada@example.com",
+              displayName: "AdaLovelace",
+              image: null,
+              plan: "pro",
+              role: "user",
+              profilePublic: true,
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchJson({ error: "SERVER_ERROR" }, 500))
+      .mockResolvedValueOnce(mockFetchJson({ profilePublic: false }, 200));
+
+    render(<ProfileView />);
+    expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
+
+    const toggle = screen.getByRole("switch", {
+      name: /public profile & match history/i,
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(
+      screen.getByRole("link", { name: /view public profile/i }),
+    ).toHaveAttribute("href", "/players/user-1");
+
+    // Failed PUT keeps switch true and displays alert
+    fireEvent.click(toggle);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/unable to update profile visibility/i);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    // Successful PUT flips switch to false and hides View public profile link
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+    });
+    expect(
+      screen.queryByRole("link", { name: /view public profile/i }),
+    ).not.toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[2]?.[0])).toBe("/api/preferences");
+    expect(fetchMock.mock.calls[2]?.[1]).toEqual({
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profilePublic: false }),
+    });
+  });
 });

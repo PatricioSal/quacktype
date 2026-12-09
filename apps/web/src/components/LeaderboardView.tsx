@@ -392,7 +392,12 @@ export function LeaderboardView() {
                     <DuckAvatar duck={resolveEntryDuck(entry)} size={48} framed />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-medium text-[var(--muted)]">
-                        {entry.displayName}
+                        <Link
+                          href={`/players/${encodeURIComponent(entry.userId)}`}
+                          className="transition-colors hover:text-[var(--accent)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        >
+                          {entry.displayName}
+                        </Link>
                       </p>
                       <div className="mt-0.5 flex items-baseline gap-1.5">
                         <span className="text-xl font-bold tabular-nums text-[var(--text)]">
@@ -460,7 +465,12 @@ export function LeaderboardView() {
                               size={24}
                               framed
                             />
-                            <span className="truncate">{entry.displayName}</span>
+                            <Link
+                              href={`/players/${encodeURIComponent(entry.userId)}`}
+                              className="truncate transition-colors hover:text-[var(--accent)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                            >
+                              {entry.displayName}
+                            </Link>
                             {isCurrentUser ? (
                               <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                                 You

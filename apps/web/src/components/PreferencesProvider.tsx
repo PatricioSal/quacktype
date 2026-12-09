@@ -52,6 +52,10 @@ export interface PreferencesContextValue {
   role: UserRole;
   canCustomizeLayout: boolean;
   cyberDuckUnlocked: boolean;
+  profilePublic: boolean;
+  updateProfilePublic: (
+    next: boolean,
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const SSR_SAFE_GUEST: GuestIdentity = {
@@ -77,6 +81,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [serverPlan, setServerPlan] = useState<Plan | null>(null);
   const [serverRole, setServerRole] = useState<UserRole | null>(null);
   const [cyberDuckUnlocked, setCyberDuckUnlocked] = useState<boolean>(false);
+  const [profilePublic, setProfilePublic] = useState<boolean>(true);
 
   const guestRef = useRef<GuestIdentity>(guest);
   const visualRef = useRef<VisualSettings>(visual);
@@ -124,6 +129,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setServerPlan(null);
     setServerRole(null);
     setCyberDuckUnlocked(false);
+    setProfilePublic(true);
     setAccountDisplayName(null);
 
     if (!userId) {
@@ -163,6 +169,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         setServerPlan(parsed.data.plan);
         setServerRole(parsed.data.role);
         setCyberDuckUnlocked(Boolean(parsed.data.cyberDuckUnlocked));
+        setProfilePublic(parsed.data.profilePublic ?? true);
 
         if (mutationVersionRef.current !== fetchStartVersion) {
           return;
@@ -446,6 +453,121 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [runQueuedPuts],
   );
 
+  const updateProfilePublic = useCallback(
+    async (next: boolean): Promise<{ ok: boolean; error?: string }> => {
+      const activeUserId = userIdRef.current;
+      if (!activeUserId || typeof fetch !== "function") {
+        return {
+          ok: false,
+          error: "Sign in to manage profile visibility.",
+        };
+      }
+
+      const startGen = putGenerationRef.current;
+
+      if (pendingPutPayloadRef.current?.profilePublic !== undefined) {
+        const { profilePublic: _superseded, ...rest } =
+          pendingPutPayloadRef.current;
+        pendingPutPayloadRef.current =
+          Object.keys(rest).length > 0 ? rest : null;
+      }
+
+      const previousPut = inFlightPutRef.current;
+      let result: { ok: boolean; error?: string } = {
+        ok: false,
+        error: "Unable to update profile visibility right now.",
+      };
+
+      const saveTask = (async () => {
+        if (previousPut !== null) {
+          await previousPut.catch(() => undefined);
+        }
+
+        if (
+          putGenerationRef.current !== startGen ||
+          userIdRef.current !== activeUserId
+        ) {
+          result = {
+            ok: false,
+            error: "Session changed before privacy setting could be saved.",
+          };
+          return;
+        }
+
+        try {
+          const response = await fetch("/api/preferences", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profilePublic: next }),
+          });
+
+          if (
+            putGenerationRef.current !== startGen ||
+            userIdRef.current !== activeUserId
+          ) {
+            result = {
+              ok: false,
+              error: "Session changed before privacy setting could be saved.",
+            };
+            return;
+          }
+
+          if (!response.ok) {
+            let errorMessage = "Unable to update profile visibility right now.";
+            try {
+              const payload = (await response.json()) as { error?: unknown };
+              if (typeof payload.error === "string" && payload.error.trim()) {
+                errorMessage = payload.error;
+              }
+            } catch {
+              // Ignore non-JSON error responses.
+            }
+            result = { ok: false, error: errorMessage };
+            return;
+          }
+
+          const raw: unknown = await response.json().catch(() => null);
+          const parsed = PreferencesResponseSchema.safeParse(raw);
+          setProfilePublic(
+            parsed.success && parsed.data.profilePublic !== undefined
+              ? parsed.data.profilePublic
+              : next,
+          );
+          result = { ok: true };
+        } catch {
+          result = {
+            ok: false,
+            error: "Network error while updating profile visibility.",
+          };
+        }
+      })();
+
+      const trackedPut = saveTask.catch(() => undefined);
+      inFlightPutRef.current = trackedPut;
+
+      try {
+        await saveTask;
+      } finally {
+        if (inFlightPutRef.current === trackedPut) {
+          inFlightPutRef.current = null;
+          if (pendingPutPayloadRef.current !== null) {
+            const nextQueued = runQueuedPuts(activeUserId, startGen).finally(
+              () => {
+                if (inFlightPutRef.current === nextQueued) {
+                  inFlightPutRef.current = null;
+                }
+              },
+            );
+            inFlightPutRef.current = nextQueued;
+          }
+        }
+      }
+
+      return result;
+    },
+    [runQueuedPuts],
+  );
+
   const effectiveGuest = useMemo<GuestIdentity>(
     () =>
       user
@@ -481,6 +603,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       role,
       canCustomizeLayout,
       cyberDuckUnlocked,
+      profilePublic,
+      updateProfilePublic,
     }),
     [
       effectiveGuest,
@@ -494,6 +618,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       role,
       canCustomizeLayout,
       cyberDuckUnlocked,
+      profilePublic,
+      updateProfilePublic,
     ],
   );
 

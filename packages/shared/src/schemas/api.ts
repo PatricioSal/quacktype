@@ -130,6 +130,7 @@ export const PreferencesUpdateRequestSchema = z.object({
   visualSettings: VisualSettingsSchema.optional(),
   activeLayout: LayoutConfigSchema.optional(),
   displayName: DisplayNameSchema.optional(),
+  profilePublic: z.boolean().optional(),
 });
 export type PreferencesUpdateRequest = z.infer<
   typeof PreferencesUpdateRequestSchema
@@ -142,6 +143,7 @@ export const PreferencesResponseSchema = z.object({
   plan: PlanSchema,
   role: UserRoleSchema,
   cyberDuckUnlocked: z.boolean().optional(),
+  profilePublic: z.boolean().optional(),
 });
 export type PreferencesResponse = z.infer<typeof PreferencesResponseSchema>;
 
@@ -188,9 +190,74 @@ export const ProfileResponseSchema = z.object({
     image: z.string().nullable(),
     plan: PlanSchema,
     role: UserRoleSchema,
+    profilePublic: z.boolean().optional(),
   }),
   stats: UserStatsDtoSchema,
   personalBests: z.array(PersonalBestDtoSchema),
   recentMatches: z.array(RecentMatchDtoSchema),
 });
 export type ProfileResponse = z.infer<typeof ProfileResponseSchema>;
+
+export const PublicPlayerIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_-]+$/);
+export type PublicPlayerId = z.infer<typeof PublicPlayerIdSchema>;
+
+export const PublicRecentMatchDtoSchema = z.object({
+  mode: MatchModeSchema,
+  difficulty: DifficultySchema,
+  isRanked: z.boolean(),
+  wpmTenths: z.number().int().nonnegative(),
+  grossWpmTenths: z.number().int().nonnegative(),
+  accuracyBps: z.number().int().min(0).max(10_000),
+  durationMs: z.number().int().nonnegative(),
+  placement: z.number().int().min(1).nullable(),
+  playerCount: z.number().int().min(1),
+  createdAt: z.string(),
+});
+export type PublicRecentMatchDto = z.infer<typeof PublicRecentMatchDtoSchema>;
+
+export const PublicPlayerProfileResponseSchema = z.object({
+  player: z.object({
+    id: z.string().min(1),
+    displayName: z.string().min(1),
+    duck: DuckCosmeticsSchema,
+    memberSince: z.string().regex(/^\d{4}-\d{2}$/),
+  }),
+  stats: UserStatsDtoSchema,
+  personalBests: z.array(PersonalBestDtoSchema),
+  recentMatches: z.array(PublicRecentMatchDtoSchema),
+});
+export type PublicPlayerProfileResponse = z.infer<
+  typeof PublicPlayerProfileResponseSchema
+>;
+
+export const PlayerSearchQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .min(2)
+    .max(20)
+    .regex(/^[a-zA-Z0-9 _-]+$/),
+  limit: z.coerce.number().int().min(1).max(20).default(10),
+});
+export type PlayerSearchQuery = z.infer<typeof PlayerSearchQuerySchema>;
+
+export const PlayerSearchResultDtoSchema = z.object({
+  id: z.string().min(1),
+  displayName: z.string().min(1),
+  duck: DuckCosmeticsSchema,
+  gamesPlayed: z.number().int().nonnegative(),
+  avgWpmTenths: z.number().int().nonnegative(),
+  bestWpmTenths: z.number().int().nonnegative().nullable(),
+});
+export type PlayerSearchResultDto = z.infer<typeof PlayerSearchResultDtoSchema>;
+
+export const PlayerSearchResponseSchema = z.object({
+  query: z.string(),
+  players: z.array(PlayerSearchResultDtoSchema),
+});
+export type PlayerSearchResponse = z.infer<typeof PlayerSearchResponseSchema>;

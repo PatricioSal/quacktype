@@ -151,7 +151,12 @@ export function ProfileView() {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [accountDeleted, setAccountDeleted] = useState<boolean>(false);
+  const [profilePublicState, setProfilePublicState] = useState<boolean>(true);
+  const [isSavingVisibility, setIsSavingVisibility] = useState<boolean>(false);
+  const [visibilityError, setVisibilityError] = useState<string | null>(null);
   const deleteConfirmId = useId();
+  const visibilityLabelId = useId();
+  const visibilityDescId = useId();
 
   useEffect(() => {
     if (isSessionPending || !currentUserId) {
@@ -199,6 +204,10 @@ export function ProfileView() {
         }
 
         setProfile(parsed.data);
+        setProfilePublicState(
+          parsed.data.user.profilePublic ?? prefs?.profilePublic ?? true,
+        );
+        setVisibilityError(null);
         setIsLoading(false);
       } catch (err: unknown) {
         if (
@@ -216,6 +225,60 @@ export function ProfileView() {
       controller.abort();
     };
   }, [isSessionPending, currentUserId, reloadToken]);
+
+  const resolvedProfilePublic = profile?.user.profilePublic ?? profilePublicState;
+
+  async function handleToggleProfileVisibility() {
+    if (isSavingVisibility || !profile) {
+      return;
+    }
+
+    const next = !resolvedProfilePublic;
+    setIsSavingVisibility(true);
+    setVisibilityError(null);
+
+    try {
+      if (prefs?.updateProfilePublic) {
+        const result = await prefs.updateProfilePublic(next);
+        if (!result.ok) {
+          setVisibilityError(
+            result.error ?? "Unable to update profile visibility right now.",
+          );
+          return;
+        }
+      } else {
+        const response = await fetch("/api/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profilePublic: next }),
+        });
+
+        if (!response.ok) {
+          setVisibilityError("Unable to update profile visibility right now.");
+          return;
+        }
+      }
+
+      setProfilePublicState(next);
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              user: {
+                ...prev.user,
+                profilePublic: next,
+              },
+            }
+          : prev,
+      );
+    } catch {
+      setVisibilityError(
+        "Network error while updating profile visibility. Please try again.",
+      );
+    } finally {
+      setIsSavingVisibility(false);
+    }
+  }
 
   async function handleConfirmDeleteAccount() {
     if (confirmInput.trim() !== "DELETE" || isDeleting) {
@@ -578,6 +641,68 @@ export function ProfileView() {
         aria-label="Account and privacy"
         className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
       >
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface-alt)]/45 px-4 py-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                id={visibilityLabelId}
+                className="text-sm font-medium text-[var(--text)]"
+              >
+                Public profile &amp; match history
+              </span>
+              {resolvedProfilePublic ? (
+                <Link
+                  href={`/players/${encodeURIComponent(profile.user.id)}`}
+                  className="text-xs font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  View public profile
+                </Link>
+              ) : null}
+            </div>
+            <p
+              id={visibilityDescId}
+              className="text-xs leading-relaxed text-[var(--muted)]"
+            >
+              When enabled, players can view your display name, duck, lifetime
+              stats, personal bests, and recent solo or public matches. Email,
+              plan, role, private rooms, and flagged runs are never shown.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={resolvedProfilePublic}
+            aria-labelledby={visibilityLabelId}
+            aria-describedby={visibilityDescId}
+            disabled={isSavingVisibility}
+            onClick={() => void handleToggleProfileVisibility()}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              resolvedProfilePublic
+                ? "border-[var(--accent)] bg-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--bg)]"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                resolvedProfilePublic
+                  ? "translate-x-5 bg-[var(--bg)]"
+                  : "translate-x-1 bg-[var(--muted)]"
+              }`}
+            />
+          </button>
+        </div>
+
+        {visibilityError ? (
+          <p
+            role="alert"
+            className="rounded border border-[var(--error)]/40 bg-[var(--error)]/10 px-3 py-2 text-xs text-[var(--error)]"
+          >
+            {visibilityError}
+          </p>
+        ) : null}
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">

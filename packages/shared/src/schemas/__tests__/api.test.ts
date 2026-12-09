@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_DUCK_COSMETICS,
   DEFAULT_LAYOUT_CONFIG,
   DEFAULT_VISUAL_SETTINGS,
 } from "../settings";
@@ -9,9 +10,15 @@ import {
   LeaderboardResponseSchema,
   MatchModeSchema,
   PersonalBestDtoSchema,
+  PlayerSearchQuerySchema,
+  PlayerSearchResponseSchema,
+  PlayerSearchResultDtoSchema,
   PreferencesResponseSchema,
   PreferencesUpdateRequestSchema,
   ProfileResponseSchema,
+  PublicPlayerIdSchema,
+  PublicPlayerProfileResponseSchema,
+  PublicRecentMatchDtoSchema,
   RecentMatchDtoSchema,
   RoomTypeSchema,
   SinglePlayerBeginRequestSchema,
@@ -369,5 +376,129 @@ describe("Phase 2 API Schemas", () => {
         placement: 0,
       }).success,
     ).toBe(false);
+  });
+
+  it("validates public player schemas, profilePublic flags, and rejects email/invalid search queries", () => {
+    expect(
+      PreferencesUpdateRequestSchema.parse({ profilePublic: false }),
+    ).toEqual({ profilePublic: false });
+
+    expect(
+      PreferencesResponseSchema.parse({
+        visualSettings: DEFAULT_VISUAL_SETTINGS,
+        activeLayout: DEFAULT_LAYOUT_CONFIG,
+        displayName: "ProTyper_1",
+        plan: "free",
+        role: "user",
+        profilePublic: false,
+      }),
+    ).toMatchObject({ profilePublic: false });
+
+    expect(
+      ProfileResponseSchema.parse({
+        user: {
+          id: "user_1",
+          email: "typer@example.com",
+          displayName: "SpeedyFox",
+          image: null,
+          plan: "free",
+          role: "user",
+          profilePublic: true,
+        },
+        stats: {
+          gamesPlayed: 0,
+          multiplayerWins: 0,
+          totalWordsTyped: 0,
+          avgWpmTenths: 0,
+        },
+        personalBests: [],
+        recentMatches: [],
+      }),
+    ).toMatchObject({ user: { profilePublic: true } });
+
+    expect(PublicPlayerIdSchema.parse("user_123-ABC")).toBe("user_123-ABC");
+    expect(PublicPlayerIdSchema.safeParse("user/123").success).toBe(false);
+    expect(PublicPlayerIdSchema.safeParse("a@b.com").success).toBe(false);
+    expect(PublicPlayerIdSchema.safeParse("").success).toBe(false);
+
+    const publicMatch = PublicRecentMatchDtoSchema.parse({
+      mode: "multiplayer",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 1012,
+      grossWpmTenths: 1030,
+      accuracyBps: 9810,
+      durationMs: 18500,
+      placement: 1,
+      playerCount: 3,
+      createdAt: "2026-12-09T10:00:00.000Z",
+    });
+    expect("id" in PublicRecentMatchDtoSchema.shape).toBe(false);
+    expect("roomType" in PublicRecentMatchDtoSchema.shape).toBe(false);
+    expect("flagged" in PublicRecentMatchDtoSchema.shape).toBe(false);
+
+    const publicProfile = PublicPlayerProfileResponseSchema.parse({
+      player: {
+        id: "user_1",
+        displayName: "SpeedyFox",
+        duck: DEFAULT_DUCK_COSMETICS,
+        memberSince: "2026-12",
+      },
+      stats: {
+        gamesPlayed: 5,
+        multiplayerWins: 1,
+        totalWordsTyped: 200,
+        avgWpmTenths: 950,
+      },
+      personalBests: [],
+      recentMatches: [publicMatch],
+    });
+    expect(publicProfile.player.memberSince).toBe("2026-12");
+    expect("email" in PublicPlayerProfileResponseSchema.shape.player.shape).toBe(
+      false,
+    );
+    expect("plan" in PublicPlayerProfileResponseSchema.shape.player.shape).toBe(
+      false,
+    );
+
+    expect(
+      PublicPlayerProfileResponseSchema.safeParse({
+        ...publicProfile,
+        player: { ...publicProfile.player, memberSince: "2026-12-09" },
+      }).success,
+    ).toBe(false);
+
+    expect(PlayerSearchQuerySchema.parse({ q: "  Duck_1  " })).toEqual({
+      q: "Duck_1",
+      limit: 10,
+    });
+    expect(PlayerSearchQuerySchema.safeParse({ q: "a" }).success).toBe(false);
+    expect(PlayerSearchQuerySchema.safeParse({ q: "a".repeat(21) }).success).toBe(
+      false,
+    );
+    expect(
+      PlayerSearchQuerySchema.safeParse({ q: "ada@example.com" }).success,
+    ).toBe(false);
+    expect(
+      PlayerSearchQuerySchema.safeParse({ q: "ada.lovelace" }).success,
+    ).toBe(false);
+    expect(
+      PlayerSearchQuerySchema.safeParse({ q: "Ada", limit: 21 }).success,
+    ).toBe(false);
+
+    const searchResult = PlayerSearchResultDtoSchema.parse({
+      id: "user_1",
+      displayName: "SpeedyFox",
+      duck: DEFAULT_DUCK_COSMETICS,
+      gamesPlayed: 5,
+      avgWpmTenths: 950,
+      bestWpmTenths: null,
+    });
+    expect(
+      PlayerSearchResponseSchema.parse({
+        query: "Speedy",
+        players: [searchResult],
+      }),
+    ).toBeDefined();
   });
 });

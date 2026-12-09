@@ -676,6 +676,8 @@ describe("MultiplayerRoom", () => {
         role: "user",
         canCustomizeLayout: true,
         cyberDuckUnlocked: false,
+        profilePublic: true,
+        updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
       });
 
     const seed = 3333;
@@ -775,6 +777,8 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: true,
       cyberDuckUnlocked: false,
+      profilePublic: true,
+      updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
     });
 
     rerender(
@@ -1039,6 +1043,8 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: false,
       cyberDuckUnlocked: false,
+      profilePublic: true,
+      updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
     });
 
     const seed = 10101;
@@ -1217,6 +1223,8 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: true,
       cyberDuckUnlocked: false,
+      profilePublic: true,
+      updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
     });
 
     const seed = 20202;
@@ -1534,6 +1542,8 @@ describe("MultiplayerRoom", () => {
       role: "user",
       canCustomizeLayout: false,
       cyberDuckUnlocked: false,
+      profilePublic: true,
+      updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
     });
 
     const sockets: MockWebSocket[] = [];
@@ -1786,5 +1796,93 @@ describe("MultiplayerRoom", () => {
     fireEvent.click(screen.getByRole("link", { name: "Solo Arena" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     secondRender.unmount();
+  });
+
+  it("links authenticated players to /players/[userId] in lobby and podium while keeping guests and bots unlinked", () => {
+    const { sockets } = renderRoom("LNK234");
+
+    const ws = sockets[0]!;
+    const authSelf = makePlayer({
+      playerId: "user:auth-self",
+      displayName: "SignedHost",
+      isGuest: false,
+      isHost: true,
+    });
+    const authRival = makePlayer({
+      playerId: "user:auth-rival",
+      displayName: "SignedRival",
+      isGuest: false,
+      isHost: false,
+    });
+    const guestRival = makePlayer({
+      playerId: "guest:g-1",
+      displayName: "GuestRival",
+      isGuest: true,
+      isHost: false,
+    });
+    const botRival = makePlayer({
+      playerId: "bot:pacer",
+      displayName: "Pacer Bot (80 WPM)",
+      isGuest: false,
+      role: "bot",
+      isHost: false,
+    });
+
+    act(() => {
+      ws.simulateOpen();
+      ws.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({
+          roomCode: "LNK234",
+          players: [authSelf, authRival, guestRival, botRival],
+          selfPlayerId: authSelf.playerId,
+        }),
+      });
+    });
+
+    const lobby = screen.getByTestId("room-lobby-panel");
+    expect(
+      within(lobby).getByRole("link", { name: "SignedHost" }),
+    ).toHaveAttribute("href", "/players/auth-self");
+    expect(
+      within(lobby).getByRole("link", { name: "SignedRival" }),
+    ).toHaveAttribute("href", "/players/auth-rival");
+    expect(
+      within(lobby).queryByRole("link", { name: "GuestRival" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(lobby).queryByRole("link", { name: /Pacer Bot/i }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      ws.simulateMessage({
+        type: "race_finished",
+        matchId: "match-links",
+        isRanked: false,
+        podiumEndsAt: null,
+        results: [
+          { ...authSelf, status: "finished", placement: 1, wpmTenths: 1000 },
+          { ...authRival, status: "finished", placement: 2, wpmTenths: 950 },
+          { ...guestRival, status: "finished", placement: 3, wpmTenths: 850 },
+          { ...botRival, status: "finished", placement: 4, wpmTenths: 800 },
+        ],
+      });
+    });
+
+    const podium = screen.getByTestId("multiplayer-podium");
+    expect(
+      within(podium)
+        .getAllByRole("link", { name: "SignedRival" })
+        .every((el) => el.getAttribute("href") === "/players/auth-rival"),
+    ).toBe(true);
+    expect(
+      within(podium).getByRole("link", { name: "SignedHost" }),
+    ).toHaveAttribute("href", "/players/auth-self");
+    expect(
+      within(podium).queryByRole("link", { name: "GuestRival" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(podium).queryByRole("link", { name: /Pacer Bot/i }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -9,6 +9,8 @@ import { schema, users } from "@/db/schema";
 import type { AuthenticatedUser } from "@/lib/session";
 import { POST as settleRoutePost } from "../internal/matches/settle/route";
 import { GET as leaderboardRouteGet } from "../leaderboard/route";
+import { GET as playerProfileRouteGet } from "../players/[userId]/route";
+import { GET as playersSearchRouteGet } from "../players/route";
 import { PUT as preferencesRoutePut } from "../preferences/route";
 import { GET as profileRouteGet } from "../profile/route";
 import { POST as realtimeTokenRoutePost } from "../realtime/token/route";
@@ -395,5 +397,73 @@ describe("Custom API route guards, rate limits, and error boundaries", () => {
     );
     expect(res.status).toBe(500);
     await expect(res.json()).resolves.toEqual({ error: "INTERNAL_ERROR" });
+  });
+
+  it("enforces 30/min per-IP rate limit on GET /api/players and 60/min per-IP on GET /api/players/[userId] with Cache-Control: no-store", async () => {
+    for (let i = 0; i < 30; i++) {
+      const searchRes = await playersSearchRouteGet(
+        new Request("http://localhost:3000/api/players?q=Alice", {
+          method: "GET",
+          headers: { "x-vercel-forwarded-for": "198.51.100.77" },
+        }),
+      );
+      expect(searchRes.status).toBe(200);
+      expect(searchRes.headers.get("cache-control")).toBe("no-store");
+    }
+
+    const search429 = await playersSearchRouteGet(
+      new Request("http://localhost:3000/api/players?q=Alice", {
+        method: "GET",
+        headers: { "x-vercel-forwarded-for": "198.51.100.77" },
+      }),
+    );
+    expect(search429.status).toBe(429);
+    expect(Number(search429.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(search429.headers.get("cache-control")).toBe("no-store");
+    await expect(search429.json()).resolves.toEqual({ error: "RATE_LIMITED" });
+
+    for (let i = 0; i < 60; i++) {
+      const profileRes = await playerProfileRouteGet(
+        new Request("http://localhost:3000/api/players/user-alice", {
+          method: "GET",
+          headers: { "x-vercel-forwarded-for": "198.51.100.78" },
+        }),
+        { params: Promise.resolve({ userId: "user-alice" }) },
+      );
+      expect(profileRes.status).toBe(200);
+      expect(profileRes.headers.get("cache-control")).toBe("no-store");
+    }
+
+    const profile429 = await playerProfileRouteGet(
+      new Request("http://localhost:3000/api/players/user-alice", {
+        method: "GET",
+        headers: { "x-vercel-forwarded-for": "198.51.100.78" },
+      }),
+      { params: Promise.resolve({ userId: "user-alice" }) },
+    );
+    expect(profile429.status).toBe(429);
+    expect(Number(profile429.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(profile429.headers.get("cache-control")).toBe("no-store");
+    await expect(profile429.json()).resolves.toEqual({
+      error: "RATE_LIMITED",
+    });
+
+    // Different IP is still allowed on both endpoints
+    const otherSearchRes = await playersSearchRouteGet(
+      new Request("http://localhost:3000/api/players?q=Alice", {
+        method: "GET",
+        headers: { "x-real-ip": "198.51.100.99" },
+      }),
+    );
+    expect(otherSearchRes.status).toBe(200);
+
+    const otherProfileRes = await playerProfileRouteGet(
+      new Request("http://localhost:3000/api/players/user-alice", {
+        method: "GET",
+        headers: { "x-real-ip": "198.51.100.99" },
+      }),
+      { params: Promise.resolve({ userId: "user-alice" }) },
+    );
+    expect(otherProfileRes.status).toBe(200);
   });
 });

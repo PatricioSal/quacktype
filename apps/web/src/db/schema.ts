@@ -29,6 +29,7 @@ export const users = pgTable("users", {
   displayName: text("display_name"),
   plan: text("plan").$type<Plan>().notNull().default("free"),
   role: text("role").$type<UserRole>().notNull().default("user"),
+  profilePublic: boolean("profile_public").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

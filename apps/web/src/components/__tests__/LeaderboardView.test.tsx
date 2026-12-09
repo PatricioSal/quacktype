@@ -94,9 +94,15 @@ describe("LeaderboardView", () => {
     );
 
     expect(await screen.findByText("AdaLovelace")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "AdaLovelace" }),
+    ).toHaveAttribute("href", "/players/u-1");
     expect(screen.getByText("112.4")).toBeInTheDocument();
     expect(screen.getByText("98.2%")).toBeInTheDocument();
     expect(screen.getByText("GraceHopper")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "GraceHopper" }),
+    ).toHaveAttribute("href", "/players/u-2");
     expect(screen.getByText("105.8")).toBeInTheDocument();
     expect(screen.getByText("97.1%")).toBeInTheDocument();
 

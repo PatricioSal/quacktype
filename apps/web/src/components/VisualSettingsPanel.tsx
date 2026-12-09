@@ -19,6 +19,7 @@ import {
   DUCK_TRAIL_OPTIONS,
   DuckAvatar,
 } from "./DuckAvatar";
+import { useAuthSession } from "../lib/auth-client";
 import { usePreferences } from "./PreferencesProvider";
 import { playKeyClick } from "../lib/sound";
 
@@ -88,6 +89,7 @@ interface ToggleRowProps {
   description: string;
   checked: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   extraAction?: React.ReactNode;
 }
 
@@ -96,6 +98,7 @@ function ToggleRow({
   description,
   checked,
   onToggle,
+  disabled = false,
   extraAction,
 }: ToggleRowProps) {
   const labelId = useId();
@@ -119,8 +122,9 @@ function ToggleRow({
           aria-checked={checked}
           aria-labelledby={labelId}
           aria-describedby={descId}
+          disabled={disabled}
           onClick={onToggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
             checked
               ? "border-[var(--accent)] bg-[var(--accent)]"
               : "border-[var(--border)] bg-[var(--bg)]"
@@ -146,12 +150,23 @@ function ToggleRow({
  * Right column controls My Duck (finish, accessory, race trail) with a split dark/light proof stage.
  */
 export function VisualSettingsPanel() {
-  const { guest, updateGuestName, visual, updateVisual, cyberDuckUnlocked } =
-    usePreferences();
+  const { user } = useAuthSession();
+  const {
+    guest,
+    updateGuestName,
+    visual,
+    updateVisual,
+    cyberDuckUnlocked,
+    profilePublic,
+    updateProfilePublic,
+  } = usePreferences();
 
   const [draftName, setDraftName] = useState<string>(guest.displayName);
   const [nameError, setNameError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [isUpdatingPrivacy, setIsUpdatingPrivacy] = useState<boolean>(false);
+  const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
 
   const duck = resolveDuckCosmetics(visual.duck);
 
@@ -180,6 +195,29 @@ export function VisualSettingsPanel() {
     if (nextEnabled) {
       playKeyClick("normal");
     }
+  };
+
+  const handleToggleProfilePrivacy = async () => {
+    if (!user || isUpdatingPrivacy) {
+      return;
+    }
+    const next = !profilePublic;
+    setIsUpdatingPrivacy(true);
+    setPrivacyNotice(null);
+    setPrivacyError(null);
+    const result = await updateProfilePublic(next);
+    setIsUpdatingPrivacy(false);
+    if (!result.ok) {
+      setPrivacyError(
+        result.error ?? "Unable to update profile visibility right now.",
+      );
+      return;
+    }
+    setPrivacyNotice(
+      next
+        ? "Your public profile and match history are visible."
+        : "Your profile and match history are now private.",
+    );
   };
 
   const updateDuckFinish = (finish: DuckFinish) => {
@@ -811,6 +849,37 @@ export function VisualSettingsPanel() {
             />
           </div>
         </div>
+
+        {user ? (
+          <div className="space-y-3">
+            <h3 className="text-sm font-medium text-[var(--text)]">
+              Profile Privacy
+            </h3>
+            <ToggleRow
+              label="Public Profile & History"
+              description="Allow other players to view your public profile, personal bests, and recent solo/public matches."
+              checked={profilePublic}
+              disabled={isUpdatingPrivacy}
+              onToggle={() => void handleToggleProfilePrivacy()}
+            />
+            {privacyError ? (
+              <p
+                role="alert"
+                className="text-xs font-medium text-[var(--error)]"
+              >
+                {privacyError}
+              </p>
+            ) : null}
+            {privacyNotice ? (
+              <p
+                role="status"
+                className="text-xs font-medium text-[var(--accent)]"
+              >
+                {privacyNotice}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </section>
   );
