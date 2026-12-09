@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Fira_Code, Inter, JetBrains_Mono } from "next/font/google";
+import { ActiveRoomHost } from "@/components/ActiveRoomHost";
+import { ActiveRoomProvider } from "@/components/ActiveRoomProvider";
 import { AppFooter } from "@/components/AppFooter";
 import { AppNav } from "@/components/AppNav";
 import { PreferencesProvider } from "@/components/PreferencesProvider";
@@ -47,11 +49,16 @@ export default async function RootLayout({
     >
       <body className="min-h-screen antialiased">
         <PreferencesProvider>
-          <div className="flex min-h-screen flex-col">
-            <AppNav />
-            <div className="flex-1">{children}</div>
-            <AppFooter />
-          </div>
+          <ActiveRoomProvider>
+            <div className="flex min-h-screen flex-col">
+              <AppNav />
+              <div className="flex-1">
+                {children}
+                <ActiveRoomHost />
+              </div>
+              <AppFooter />
+            </div>
+          </ActiveRoomProvider>
         </PreferencesProvider>
       </body>
     </html>

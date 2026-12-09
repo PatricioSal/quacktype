@@ -27,6 +27,7 @@ export interface MultiplayerPodiumProps {
   isGuestUser: boolean;
   onRematch: () => void;
   onFindNewMatch: () => void;
+  onLeave?: () => void;
   isFindingNewMatch?: boolean;
   findMatchError?: string | null;
 }
@@ -87,6 +88,7 @@ export function MultiplayerPodium({
   isGuestUser,
   onRematch,
   onFindNewMatch,
+  onLeave,
   isFindingNewMatch = false,
   findMatchError = null,
 }: MultiplayerPodiumProps) {
@@ -319,6 +321,7 @@ export function MultiplayerPodium({
             </div>
             <Link
               href="/multiplayer"
+              onClick={onLeave}
               className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Back to Lobby
@@ -336,6 +339,7 @@ export function MultiplayerPodium({
             </button>
             <Link
               href="/multiplayer"
+              onClick={onLeave}
               className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-3.5 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Leave

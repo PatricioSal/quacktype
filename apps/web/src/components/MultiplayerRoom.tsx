@@ -23,7 +23,8 @@ import {
 import { useRoomConnection } from "../hooks/useRoomConnection";
 import { useAuthSession } from "../lib/auth-client";
 import { RealtimeClientError, requestQuickMatch } from "../lib/realtime-client";
-import { playKeyClick } from "../lib/sound";
+import { playCountdownBeep, playKeyClick } from "../lib/sound";
+import { useActiveRoom, type ActiveRoomStatus } from "./ActiveRoomProvider";
 import { LiveHud } from "./LiveHud";
 import { MultiplayerPodium } from "./MultiplayerPodium";
 import { usePreferences } from "./PreferencesProvider";
@@ -51,6 +52,7 @@ export function MultiplayerRoom({
   const router = useRouter();
   const { guest, visual, activeLayout } = usePreferences();
   const { user, isPending: isAuthPending } = useAuthSession();
+  const { reportRoomState, leaveRoom, requestLeave } = useActiveRoom();
   const userId = user?.id ?? null;
 
   const [prompt, setPrompt] = useState<GeneratedPrompt | null>(null);
@@ -63,6 +65,7 @@ export function MultiplayerRoom({
   const [pacerDemoSpeed, setPacerDemoSpeed] = useState<PacerBotSpeed>(80);
   const [isFindingNewMatch, setIsFindingNewMatch] = useState<boolean>(false);
   const [findMatchError, setFindMatchError] = useState<string | null>(null);
+  const [showGoFlash, setShowGoFlash] = useState<boolean>(false);
 
   const promptRef = useRef<GeneratedPrompt | null>(prompt);
   promptRef.current = prompt;
@@ -72,13 +75,28 @@ export function MultiplayerRoom({
   const localRaceStartMsRef = useRef<number | null>(null);
   const progressSentTimestampsRef = useRef<number[]>([]);
   const isMountedRef = useRef<boolean>(true);
+  const goFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevVisualStatusRef = useRef<ActiveRoomStatus | null>(null);
+  const countdownCycleIdRef = useRef<number>(0);
+  const playedTicksRef = useRef<Set<number>>(new Set());
+  const playedGoCycleRef = useRef<number | null>(null);
+  const prevSoundStatusRef = useRef<ActiveRoomStatus | null>(null);
+  const lastCountdownMatchIdRef = useRef<string | null>(null);
+
+  const clearGoFlashTimer = useCallback(() => {
+    if (goFlashTimerRef.current !== null) {
+      clearTimeout(goFlashTimerRef.current);
+      goFlashTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      clearGoFlashTimer();
     };
-  }, []);
+  }, [clearGoFlashTimer]);
 
   const ensurePromptForRound = useCallback(
     (
@@ -124,13 +142,15 @@ export function MultiplayerRoom({
     localRaceStartMsRef.current = null;
     progressSentTimestampsRef.current = [];
     promptRef.current = null;
+    clearGoFlashTimer();
     const blank = createTypingState("", "strict_word_lock");
     typingStateRef.current = blank;
     setPrompt(null);
     setTypingState(blank);
     setCompletedSprint(null);
     setTickNowMs(null);
-  }, []);
+    setShowGoFlash(false);
+  }, [clearGoFlashTimer]);
 
   const syncRoundPrompt = useCallback(
     (
@@ -188,6 +208,85 @@ export function MultiplayerRoom({
     onResetRound: handleResetRound,
     onSyncRoundPrompt: syncRoundPrompt,
   });
+
+  const syncedRoomStatus: ActiveRoomStatus = fatalError
+    ? "closed"
+    : !room
+      ? "connecting"
+      : room.status;
+  const syncedCountdownSeconds =
+    syncedRoomStatus === "countdown" ? countdownSeconds : null;
+
+  useEffect(() => {
+    reportRoomState({
+      status: syncedRoomStatus,
+      countdownSeconds: syncedCountdownSeconds,
+    });
+  }, [reportRoomState, syncedRoomStatus, syncedCountdownSeconds]);
+
+  // Flash a brief non-interactive "GO!" overlay on countdown -> racing transition.
+  useEffect(() => {
+    const prevStatus = prevVisualStatusRef.current;
+    prevVisualStatusRef.current = syncedRoomStatus;
+
+    if (prevStatus === "countdown" && syncedRoomStatus === "racing") {
+      clearGoFlashTimer();
+      setShowGoFlash(true);
+      goFlashTimerRef.current = setTimeout(() => {
+        goFlashTimerRef.current = null;
+        setShowGoFlash(false);
+      }, 700);
+      return;
+    }
+
+    if (syncedRoomStatus !== "racing") {
+      clearGoFlashTimer();
+      setShowGoFlash(false);
+    }
+  }, [clearGoFlashTimer, syncedRoomStatus]);
+
+  const currentMatchId = room?.matchId ?? null;
+
+  // Play countdown tick (3, 2, 1) and race-start chime once per cycle regardless of soundEnabled.
+  useEffect(() => {
+    const prevStatus = prevSoundStatusRef.current;
+
+    if (syncedRoomStatus === "countdown") {
+      if (
+        prevStatus !== "countdown" ||
+        lastCountdownMatchIdRef.current !== currentMatchId
+      ) {
+        countdownCycleIdRef.current += 1;
+        playedTicksRef.current.clear();
+        lastCountdownMatchIdRef.current = currentMatchId;
+      }
+
+      if (
+        syncedCountdownSeconds !== null &&
+        syncedCountdownSeconds >= 1 &&
+        syncedCountdownSeconds <= 3 &&
+        !playedTicksRef.current.has(syncedCountdownSeconds)
+      ) {
+        playedTicksRef.current.add(syncedCountdownSeconds);
+        playCountdownBeep("tick");
+      }
+    } else if (syncedRoomStatus === "racing") {
+      if (
+        prevStatus === "countdown" &&
+        playedGoCycleRef.current !== countdownCycleIdRef.current
+      ) {
+        playedGoCycleRef.current = countdownCycleIdRef.current;
+        playCountdownBeep("go");
+      }
+      playedTicksRef.current.clear();
+      lastCountdownMatchIdRef.current = null;
+    } else {
+      playedTicksRef.current.clear();
+      lastCountdownMatchIdRef.current = null;
+    }
+
+    prevSoundStatusRef.current = syncedRoomStatus;
+  }, [currentMatchId, syncedCountdownSeconds, syncedRoomStatus]);
 
   // 1-second live HUD ticker while racing.
   useEffect(() => {
@@ -525,6 +624,7 @@ export function MultiplayerRoom({
 
             <Link
               href="/multiplayer"
+              onClick={leaveRoom}
               className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Back to Lobby
@@ -532,6 +632,7 @@ export function MultiplayerRoom({
 
             <Link
               href="/"
+              onClick={leaveRoom}
               className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               Solo Arena
@@ -545,6 +646,44 @@ export function MultiplayerRoom({
       </div>
     );
   }
+
+  const renderRoomTopBar = (
+    activeRoom: NonNullable<typeof room>,
+    showSpectatorBadge: boolean,
+  ) => (
+    <div
+      data-testid="room-top-bar"
+      className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono font-semibold tracking-wider text-[var(--text)]">
+          Room {activeRoom.roomCode}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span className="capitalize">{activeRoom.difficulty}</span>
+        <span aria-hidden="true">·</span>
+        <span>Strict Word Lock</span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        {showSpectatorBadge && selfPlayer?.role === "spectator" ? (
+          <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-0.5 font-medium text-[var(--accent)]">
+            Spectating
+          </span>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => requestLeave("/multiplayer")}
+          className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--error)]/50 hover:text-[var(--error)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          Leave room
+        </button>
+      </div>
+    </div>
+  );
+
+  const isCountdown = room?.status === "countdown";
+  const countdownDisplay = countdownSeconds ?? 3;
 
   return (
     <div
@@ -594,71 +733,47 @@ export function MultiplayerRoom({
           …
         </div>
       ) : room.status === "waiting" ? (
-        <RoomLobbyPanel
-          room={room}
-          selfPlayer={selfPlayer}
-          pacerDemoSpeed={pacerDemoSpeed}
-          onChangePacerDemoSpeed={setPacerDemoSpeed}
-          onSetDifficulty={(difficulty) =>
-            sendWsMessage({ type: "set_difficulty", difficulty })
-          }
-          onConfigurePacerBot={(enabled, targetWpm) =>
-            sendWsMessage({ type: "configure_pacer_bot", enabled, targetWpm })
-          }
-          onStartMatch={() => sendWsMessage({ type: "start_match" })}
-          onStartPacerMatch={(targetWpm) =>
-            sendWsMessage({ type: "start_pacer_match", targetWpm })
-          }
-        />
+        <>
+          {renderRoomTopBar(room, false)}
+          <RoomLobbyPanel
+            room={room}
+            selfPlayer={selfPlayer}
+            pacerDemoSpeed={pacerDemoSpeed}
+            onChangePacerDemoSpeed={setPacerDemoSpeed}
+            onSetDifficulty={(difficulty) =>
+              sendWsMessage({ type: "set_difficulty", difficulty })
+            }
+            onConfigurePacerBot={(enabled, targetWpm) =>
+              sendWsMessage({ type: "configure_pacer_bot", enabled, targetWpm })
+            }
+            onStartMatch={() => sendWsMessage({ type: "start_match" })}
+            onStartPacerMatch={(targetWpm) =>
+              sendWsMessage({ type: "start_pacer_match", targetWpm })
+            }
+          />
+        </>
       ) : room.status === "finished" && raceFinished ? (
-        <MultiplayerPodium
-          room={room}
-          results={raceFinished.results}
-          isRanked={raceFinished.isRanked}
-          podiumEndsAt={raceFinished.podiumEndsAt}
-          selfPlayer={selfPlayer}
-          completedSprint={completedSprint}
-          sparklinePosition={activeLayout.sparklinePosition}
-          isGuestUser={selfPlayer ? selfPlayer.isGuest : user === null}
-          onRematch={() => sendWsMessage({ type: "rematch" })}
-          onFindNewMatch={() => void handleFindNewMatch()}
-          isFindingNewMatch={isFindingNewMatch}
-          findMatchError={findMatchError}
-        />
+        <>
+          {renderRoomTopBar(room, false)}
+          <MultiplayerPodium
+            room={room}
+            results={raceFinished.results}
+            isRanked={raceFinished.isRanked}
+            podiumEndsAt={raceFinished.podiumEndsAt}
+            selfPlayer={selfPlayer}
+            completedSprint={completedSprint}
+            sparklinePosition={activeLayout.sparklinePosition}
+            isGuestUser={selfPlayer ? selfPlayer.isGuest : user === null}
+            onRematch={() => sendWsMessage({ type: "rematch" })}
+            onFindNewMatch={() => void handleFindNewMatch()}
+            onLeave={leaveRoom}
+            isFindingNewMatch={isFindingNewMatch}
+            findMatchError={findMatchError}
+          />
+        </>
       ) : (
         <div className="flex flex-col gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono font-semibold tracking-wider text-[var(--text)]">
-                {room.roomCode}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="capitalize">{room.difficulty}</span>
-              <span aria-hidden="true">·</span>
-              <span>Strict Word Lock</span>
-            </div>
-
-            {selfPlayer?.role === "spectator" ? (
-              <span className="rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-0.5 font-medium text-[var(--accent)]">
-                Spectating
-              </span>
-            ) : null}
-          </div>
-
-          {room.status === "countdown" ? (
-            <div
-              role="status"
-              data-testid="race-countdown"
-              className="flex items-center justify-between gap-4 rounded-xl border border-[var(--accent)]/40 bg-[var(--surface)] px-5 py-4"
-            >
-              <span className="text-sm font-medium text-[var(--text)]">
-                Get ready — race begins in
-              </span>
-              <span className="font-mono text-3xl font-bold tabular-nums text-[var(--accent)]">
-                {countdownSeconds ?? 3}
-              </span>
-            </div>
-          ) : null}
+          {renderRoomTopBar(room, true)}
 
           <LiveHud
             wpm={liveStats.wpm}
@@ -704,18 +819,61 @@ export function MultiplayerRoom({
                   </p>
                 </div>
               ) : (
-                <TypingPrompt
-                  prompt={prompt}
-                  typingState={typingState}
-                  caretStyle={visual.caretStyle}
-                  smoothCaret={visual.smoothCaret}
-                  disabled={!canType}
-                  onKeystroke={commitKeystroke}
-                  onPasteBlocked={recordBlockedPasteAttempt}
-                  renderRivalMarkers={
-                    activeRivals.length > 0 ? renderRivalMarkers : undefined
-                  }
-                />
+                <div className="relative min-h-40">
+                  <div
+                    data-blurred={isCountdown ? "true" : undefined}
+                    aria-hidden={isCountdown ? "true" : undefined}
+                    className={
+                      isCountdown
+                        ? "blur-md select-none pointer-events-none"
+                        : undefined
+                    }
+                  >
+                    <TypingPrompt
+                      prompt={prompt}
+                      typingState={typingState}
+                      caretStyle={visual.caretStyle}
+                      smoothCaret={visual.smoothCaret}
+                      disabled={!canType}
+                      onKeystroke={commitKeystroke}
+                      onPasteBlocked={recordBlockedPasteAttempt}
+                      renderRivalMarkers={
+                        activeRivals.length > 0 ? renderRivalMarkers : undefined
+                      }
+                    />
+                  </div>
+
+                  {isCountdown ? (
+                    <div
+                      role="status"
+                      aria-live="assertive"
+                      data-testid="race-countdown"
+                      className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 rounded-xl bg-[var(--bg)]/45 px-4 text-center"
+                    >
+                      <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--muted)]">
+                        Get ready
+                      </span>
+                      <span
+                        key={countdownDisplay}
+                        className="font-mono text-7xl font-black tabular-nums text-[var(--accent)] sm:text-8xl motion-safe:animate-countdown-pop"
+                      >
+                        {countdownDisplay}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {showGoFlash ? (
+                    <div
+                      aria-hidden="true"
+                      data-testid="race-go"
+                      className="pointer-events-none select-none absolute inset-0 z-20 flex items-center justify-center rounded-xl"
+                    >
+                      <span className="font-mono text-6xl font-black tracking-tight text-[var(--accent)] sm:text-7xl motion-safe:animate-go-flash">
+                        GO!
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
               )}
 
               {typingState.pasteBlockedCount > 0 ? (
