@@ -415,7 +415,7 @@ export function LayoutCustomizer() {
   };
 
   const handleUpdateDraftLayout = (patch: Partial<LayoutConfig>) => {
-    if (!canCustomizeLayout) {
+    if (!canCustomizeLayout || isSavingCustomLayout) {
       return;
     }
     setSaveStatus(null);
@@ -585,7 +585,7 @@ export function LayoutCustomizer() {
               label="Race track position"
               options={RACE_TRACK_OPTIONS}
               value={displayedLayout.raceTrackPosition}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(raceTrackPosition) =>
                 handleUpdateDraftLayout({ raceTrackPosition })
               }
@@ -595,7 +595,7 @@ export function LayoutCustomizer() {
               label="Typing box width"
               options={BOX_WIDTH_OPTIONS}
               value={displayedLayout.typingBoxWidth}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(typingBoxWidth) =>
                 handleUpdateDraftLayout({ typingBoxWidth })
               }
@@ -605,7 +605,7 @@ export function LayoutCustomizer() {
               label="Sparkline position"
               options={SPARKLINE_OPTIONS}
               value={displayedLayout.sparklinePosition}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(sparklinePosition) =>
                 handleUpdateDraftLayout({ sparklinePosition })
               }
@@ -615,7 +615,7 @@ export function LayoutCustomizer() {
               label="Rival display"
               options={RIVAL_DISPLAY_OPTIONS}
               value={displayedLayout.rivalDisplay}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(rivalDisplay) =>
                 handleUpdateDraftLayout({ rivalDisplay })
               }
@@ -625,7 +625,7 @@ export function LayoutCustomizer() {
               label="HUD density"
               options={HUD_DENSITY_OPTIONS}
               value={displayedLayout.hudDensity}
-              disabled={!canCustomizeLayout}
+              disabled={!canCustomizeLayout || isSavingCustomLayout}
               onChange={(hudDensity) => handleUpdateDraftLayout({ hudDensity })}
             />
           </div>

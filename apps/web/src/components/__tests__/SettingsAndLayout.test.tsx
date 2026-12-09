@@ -672,6 +672,19 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
     expect(minimalBtn).toBeDisabled();
     expect(arenaBtn).toBeDisabled();
     expect(screen.getByRole("button", { name: /saving/i })).toBeDisabled();
+    const controlGroups = [
+      /race track position/i,
+      /typing box width/i,
+      /sparkline position/i,
+      /rival display/i,
+      /hud density/i,
+    ];
+    for (const label of controlGroups) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeDisabled();
+      }
+    }
 
     await waitFor(() => {
       expect(typeof resolvePut).toBe("function");
@@ -691,6 +704,12 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
 
     expect(minimalBtn).toBeEnabled();
     expect(arenaBtn).toBeEnabled();
+    for (const label of controlGroups) {
+      const group = screen.getByRole("group", { name: label });
+      for (const button of within(group).getAllByRole("button")) {
+        expect(button).toBeEnabled();
+      }
+    }
     expect(
       screen.getByRole("button", { name: /reset changes/i }),
     ).toBeInTheDocument();

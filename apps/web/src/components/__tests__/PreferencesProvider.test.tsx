@@ -1055,4 +1055,178 @@ describe("PreferencesProvider", () => {
 
     expect(screen.getByTestId("active-width")).toHaveTextContent("wide");
   });
+
+  it("defers queued selectFreePreset('minimal') until all chained saveCustomLayout calls finish so 'minimal' wins last in state and PUT order", async () => {
+    vi.spyOn(authClientModule, "useAuthSession").mockReturnValue({
+      user: {
+        id: "user-pro-chained",
+        email: "pro-chained@example.com",
+        displayName: "ProChained",
+        image: null,
+        plan: "pro",
+        role: "user",
+      },
+      isPending: false,
+    });
+
+    const putPayloads: Record<string, unknown>[] = [];
+    const resolvePuts: Array<(res: Response) => void> = [];
+    let inFlightPuts = 0;
+    let maxInFlightPuts = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url === "/api/preferences" && method === "GET") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              visualSettings: DEFAULT_VISUAL_SETTINGS,
+              activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
+              displayName: "ProChained",
+              plan: "pro",
+              role: "user",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+
+      if (url === "/api/preferences" && method === "PUT") {
+        inFlightPuts += 1;
+        maxInFlightPuts = Math.max(maxInFlightPuts, inFlightPuts);
+        putPayloads.push(
+          JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        );
+        return new Promise<Response>((resolve) => {
+          resolvePuts.push((res) => {
+            inFlightPuts -= 1;
+            resolve(res);
+          });
+        });
+      }
+
+      return Promise.reject(new Error(`Unexpected fetch: ${method} ${url}`));
+    });
+
+    let ctxRef!: ReturnType<typeof usePreferences>;
+    function ChainedHarness() {
+      const prefs = usePreferences();
+      ctxRef = prefs;
+      return <Harness />;
+    }
+
+    render(
+      <PreferencesProvider>
+        <ChainedHarness />
+      </PreferencesProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-preset")).toHaveTextContent("arena");
+    });
+
+    const layoutA = {
+      ...BUILT_IN_LAYOUT_PRESETS.minimal,
+      presetId: "custom" as const,
+      typingBoxWidth: "narrow" as const,
+    };
+    const layoutB = {
+      ...BUILT_IN_LAYOUT_PRESETS.minimal,
+      presetId: "custom" as const,
+      typingBoxWidth: "wide" as const,
+    };
+
+    let saveA!: Promise<{ ok: boolean; error?: string }>;
+    let saveB!: Promise<{ ok: boolean; error?: string }>;
+    act(() => {
+      saveA = ctxRef.saveCustomLayout(layoutA);
+      saveB = ctxRef.saveCustomLayout(layoutB);
+      ctxRef.selectFreePreset("minimal");
+    });
+
+    expect(putPayloads).toHaveLength(1);
+    expect(putPayloads[0]).toEqual({ activeLayout: layoutA });
+    expect(screen.getByTestId("active-preset")).toHaveTextContent("minimal");
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.minimal,
+    );
+
+    // Resolving saveA must advance to saveB (NOT drain selectFreePreset("minimal") early!)
+    await act(async () => {
+      resolvePuts[0]?.(
+        new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: layoutA,
+            displayName: "ProChained",
+            plan: "pro",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await saveA;
+    });
+
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(2);
+    });
+    expect(putPayloads[1]).toEqual({ activeLayout: layoutB });
+    expect(screen.getByTestId("active-preset")).toHaveTextContent("minimal");
+
+    // Resolving saveB must preserve "minimal" in client state/localStorage and drain minimal last
+    await act(async () => {
+      resolvePuts[1]?.(
+        new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: layoutB,
+            displayName: "ProChained",
+            plan: "pro",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await saveB;
+    });
+
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(3);
+    });
+    expect(putPayloads[2]).toEqual({
+      activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+    });
+
+    await act(async () => {
+      resolvePuts[2]?.(
+        new Response(
+          JSON.stringify({
+            visualSettings: DEFAULT_VISUAL_SETTINGS,
+            activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal,
+            displayName: "ProChained",
+            plan: "pro",
+            role: "user",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    });
+
+    expect(maxInFlightPuts).toBe(1);
+    expect(putPayloads).toEqual([
+      { activeLayout: layoutA },
+      { activeLayout: layoutB },
+      { activeLayout: BUILT_IN_LAYOUT_PRESETS.minimal },
+    ]);
+    expect(screen.getByTestId("active-preset")).toHaveTextContent("minimal");
+    expect(screen.getByTestId("active-width")).toHaveTextContent(
+      BUILT_IN_LAYOUT_PRESETS.minimal.typingBoxWidth,
+    );
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.layout) ?? "{}")).toEqual(
+      BUILT_IN_LAYOUT_PRESETS.minimal,
+    );
+  });
 });

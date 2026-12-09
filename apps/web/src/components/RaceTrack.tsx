@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_PLAYERS, type RoomPlayerState } from "@typing-game/shared";
+import { formatWpm } from "@/lib/format";
 
 export interface RaceTrackProps {
   players: readonly RoomPlayerState[];
@@ -95,7 +96,7 @@ export function RaceTrack({
               totalWords,
               promptLength,
             );
-            const wpmText = `${(player.wpmTenths / 10).toFixed(1)} WPM`;
+            const wpmText = `${formatWpm(player.wpmTenths)} WPM`;
             const barColor =
               player.status === "dnf"
                 ? "var(--error)"

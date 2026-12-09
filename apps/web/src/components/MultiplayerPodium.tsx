@@ -9,6 +9,11 @@ import {
   type RoomPlayerState,
   type RoomSnapshot,
 } from "@typing-game/shared";
+import {
+  formatAccuracy,
+  formatDurationSeconds,
+  formatWpm,
+} from "@/lib/format";
 import { WpmSparkline } from "./WpmSparkline";
 
 export interface MultiplayerPodiumProps {
@@ -219,14 +224,14 @@ export function MultiplayerPodium({
                       </div>
                     </td>
                     <td className="px-3.5 py-3 font-semibold tabular-nums text-[var(--accent)]">
-                      {(player.wpmTenths / 10).toFixed(1)}
+                      {formatWpm(player.wpmTenths)}
                     </td>
                     <td className="px-3.5 py-3 tabular-nums text-[var(--text)]">
-                      {(player.accuracyBps / 100).toFixed(1)}%
+                      {formatAccuracy(player.accuracyBps)}
                     </td>
                     <td className="px-3.5 py-3 tabular-nums text-[var(--muted)]">
                       {player.durationMs !== null
-                        ? `${(player.durationMs / 1000).toFixed(1)}s`
+                        ? formatDurationSeconds(player.durationMs)
                         : "—"}
                     </td>
                     <td className="px-3.5 py-3">

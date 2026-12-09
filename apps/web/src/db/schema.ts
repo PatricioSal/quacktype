@@ -121,6 +121,7 @@ export const userStats = pgTable("user_stats", {
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   gamesPlayed: integer("games_played").notNull().default(0),
+  cleanGamesPlayed: integer("clean_games_played").notNull().default(0),
   multiplayerWins: integer("multiplayer_wins").notNull().default(0),
   totalWordsTyped: integer("total_words_typed").notNull().default(0),
   avgWpmTenths: integer("avg_wpm_tenths").notNull().default(0),

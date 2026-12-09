@@ -353,6 +353,7 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
       .from(userStats)
       .where(eq(userStats.userId, "user-1"));
     expect(stats?.gamesPlayed).toBe(2);
+    expect(stats?.cleanGamesPlayed).toBe(1);
     expect(stats?.multiplayerWins).toBe(0);
     expect(stats?.totalWordsTyped).toBe(45);
     expect(stats?.avgWpmTenths).toBe(1050);
@@ -411,11 +412,12 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
       .from(userStats)
       .where(eq(userStats.userId, "user-1"));
     expect(stats?.gamesPlayed).toBe(2);
+    expect(stats?.cleanGamesPlayed).toBe(1);
     expect(stats?.multiplayerWins).toBe(0);
     expect(stats?.totalWordsTyped).toBe(30);
     expect(stats?.avgWpmTenths).toBe(900);
 
-    // 3. First-ever run flagged -> gamesPlayed=1, totalWordsTyped=0, avgWpmTenths=0
+    // 3. First-ever run flagged -> gamesPlayed=1, cleanGamesPlayed=0, totalWordsTyped=0, avgWpmTenths=0
     await seedUser(db, { id: "user-first-flagged", displayName: "FlaggedFirst" });
     await settleMatchResult(db, {
       matchId: "m-first-flagged",
@@ -437,9 +439,87 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
       .from(userStats)
       .where(eq(userStats.userId, "user-first-flagged"));
     expect(firstFlaggedStats?.gamesPlayed).toBe(1);
+    expect(firstFlaggedStats?.cleanGamesPlayed).toBe(0);
     expect(firstFlaggedStats?.totalWordsTyped).toBe(0);
     expect(firstFlaggedStats?.avgWpmTenths).toBe(0);
     expect(firstFlaggedStats?.multiplayerWins).toBe(0);
+  });
+
+  it("keeps avgWpmTenths unskewed when a flagged first sprint (0 WPM) is followed by a clean 100.0 WPM sprint", async () => {
+    await seedUser(db, { id: "user-flagged-zero", displayName: "FlaggedZero" });
+
+    // 1. Flagged first sprint (0 WPM) -> gamesPlayed=1, cleanGamesPlayed=0, avgWpmTenths=0
+    await settleMatchResult(db, {
+      matchId: "m-zero-flagged-1",
+      userId: "user-flagged-zero",
+      mode: "single",
+      roomType: "solo",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 0,
+      grossWpmTenths: 0,
+      accuracyBps: 10_000,
+      durationMs: 1_000,
+      wordsTyped: 30,
+      flagged: true,
+      flagReason: "IMPLAUSIBLE_WPM",
+    });
+
+    let [stats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-flagged-zero"));
+    expect(stats?.gamesPlayed).toBe(1);
+    expect(stats?.cleanGamesPlayed).toBe(0);
+    expect(stats?.avgWpmTenths).toBe(0);
+
+    // 2. Clean 100.0 WPM (1000) sprint -> avgWpmTenths must be 1000 (not diluted to 500)
+    await settleMatchResult(db, {
+      matchId: "m-clean-1000-2",
+      userId: "user-flagged-zero",
+      mode: "single",
+      roomType: "solo",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 1000,
+      grossWpmTenths: 1020,
+      accuracyBps: 9800,
+      durationMs: 18_000,
+      wordsTyped: 30,
+      flagged: false,
+    });
+
+    [stats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-flagged-zero"));
+    expect(stats?.gamesPlayed).toBe(2);
+    expect(stats?.cleanGamesPlayed).toBe(1);
+    expect(stats?.avgWpmTenths).toBe(1000);
+
+    // 3. Subsequent clean 80.0 WPM (800) sprint -> running average over 2 clean games = 900
+    await settleMatchResult(db, {
+      matchId: "m-clean-800-3",
+      userId: "user-flagged-zero",
+      mode: "single",
+      roomType: "solo",
+      difficulty: "easy",
+      isRanked: true,
+      wpmTenths: 800,
+      grossWpmTenths: 820,
+      accuracyBps: 9700,
+      durationMs: 22_500,
+      wordsTyped: 30,
+      flagged: false,
+    });
+
+    [stats] = await db
+      .select()
+      .from(userStats)
+      .where(eq(userStats.userId, "user-flagged-zero"));
+    expect(stats?.gamesPlayed).toBe(3);
+    expect(stats?.cleanGamesPlayed).toBe(2);
+    expect(stats?.avgWpmTenths).toBe(900);
   });
 
   it("increments multiplayer_wins ONLY for public ranked unflagged 1st-place multiplayer matches (never private rooms)", async () => {
@@ -973,5 +1053,63 @@ describe("atomic bounded match settlement (PGlite real Postgres)", () => {
 
     const profile = await getUserProfile(db, "user-blank-name");
     expect(profile?.user.displayName).toBe("Player");
+  });
+
+  it("0004 migration backfills clean_games_played for existing clean rows while keeping flagged-only rows at 0", async () => {
+    const pre0004Client = new PGlite();
+    try {
+      const sqlFiles = readdirSync(DRIZZLE_DIR)
+        .filter((file) => file.endsWith(".sql"))
+        .sort();
+      const pre0004Files = sqlFiles.filter((file) => !file.startsWith("0004_"));
+      const migration0004 = sqlFiles.find((file) => file.startsWith("0004_"));
+      expect(migration0004).toBeDefined();
+
+      for (const file of pre0004Files) {
+        const sqlText = readFileSync(path.join(DRIZZLE_DIR, file), "utf8");
+        for (const stmt of sqlText
+          .split("--> statement-breakpoint")
+          .map((s) => s.trim())
+          .filter(Boolean)) {
+          await pre0004Client.exec(stmt);
+        }
+      }
+
+      await pre0004Client.exec(`
+        INSERT INTO users (id, name, email) VALUES
+          ('u-clean', 'Clean', 'clean@example.com'),
+          ('u-flagged', 'Flagged', 'flagged@example.com');
+        INSERT INTO user_stats (user_id, games_played, total_words_typed, avg_wpm_tenths) VALUES
+          ('u-clean', 3, 90, 900),
+          ('u-flagged', 2, 0, 0);
+      `);
+
+      const sql0004 = readFileSync(
+        path.join(DRIZZLE_DIR, migration0004!),
+        "utf8",
+      );
+      for (const stmt of sql0004
+        .split("--> statement-breakpoint")
+        .map((s) => s.trim())
+        .filter(Boolean)) {
+        await pre0004Client.exec(stmt);
+      }
+
+      const pre0004Db = drizzle(pre0004Client, {
+        schema,
+      }) as unknown as AppDatabase;
+      const [cleanRow] = await pre0004Db
+        .select()
+        .from(userStats)
+        .where(eq(userStats.userId, "u-clean"));
+      const [flaggedRow] = await pre0004Db
+        .select()
+        .from(userStats)
+        .where(eq(userStats.userId, "u-flagged"));
+      expect(cleanRow?.cleanGamesPlayed).toBe(3);
+      expect(flaggedRow?.cleanGamesPlayed).toBe(0);
+    } finally {
+      await pre0004Client.close();
+    }
   });
 });

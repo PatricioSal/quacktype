@@ -29,6 +29,13 @@
       "when": 1796771672894,
       "tag": "0003_thin_thanos",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796776826584,
+      "tag": "0004_sad_shinko_yamashiro",
+      "breakpoints": true
     }
   ]
 }

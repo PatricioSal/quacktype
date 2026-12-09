@@ -9,7 +9,13 @@ import {
   type Difficulty,
   type LayoutConfig,
 } from "@typing-game/shared";
-import { DIFFICULTY_OPTIONS, getDifficultyLabel } from "@/lib/format";
+import {
+  DIFFICULTY_OPTIONS,
+  formatAccuracy,
+  formatDurationSeconds,
+  formatWpm,
+  getDifficultyLabel,
+} from "@/lib/format";
 import { WpmSparkline } from "./WpmSparkline";
 
 export interface MatchSettlementStatus {
@@ -120,7 +126,7 @@ export function MatchResults({
                 Net WPM
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--accent)]">
-                {(summary.metrics.wpmTenths / 10).toFixed(1)}
+                {formatWpm(summary.metrics.wpmTenths)}
               </div>
             </div>
 
@@ -129,7 +135,7 @@ export function MatchResults({
                 Accuracy
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                {(summary.metrics.accuracyBps / 100).toFixed(1)}%
+                {formatAccuracy(summary.metrics.accuracyBps)}
               </div>
             </div>
 
@@ -138,7 +144,7 @@ export function MatchResults({
                 Gross WPM
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                {(summary.metrics.grossWpmTenths / 10).toFixed(1)}
+                {formatWpm(summary.metrics.grossWpmTenths)}
               </div>
             </div>
 
@@ -147,7 +153,7 @@ export function MatchResults({
                 Time
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text)]">
-                {(summary.elapsedMs / 1000).toFixed(1)}s
+                {formatDurationSeconds(summary.elapsedMs)}
               </div>
             </div>
           </div>

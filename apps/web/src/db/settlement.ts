@@ -117,7 +117,7 @@ export async function settleMatchResult(
     }
 
     // 2. Upsert constant-size user_stats lifetime rollup with incremental running average
-    // Flagged runs count toward gamesPlayed but never skew avgWpmTenths or totalWordsTyped.
+    // Flagged runs count toward gamesPlayed but never skew cleanGamesPlayed, avgWpmTenths, or totalWordsTyped.
     const statsWordsIncrement = flagged ? 0 : wordsTyped;
     const initialAvgWpmTenths = flagged ? 0 : input.wpmTenths;
     await tx
@@ -125,6 +125,7 @@ export async function settleMatchResult(
       .values({
         userId: input.userId,
         gamesPlayed: 1,
+        cleanGamesPlayed: flagged ? 0 : 1,
         multiplayerWins: winIncrement,
         totalWordsTyped: statsWordsIncrement,
         avgWpmTenths: initialAvgWpmTenths,
@@ -139,9 +140,10 @@ export async function settleMatchResult(
             }
           : {
               gamesPlayed: sql`${userStats.gamesPlayed} + 1`,
+              cleanGamesPlayed: sql`${userStats.cleanGamesPlayed} + 1`,
               multiplayerWins: sql`${userStats.multiplayerWins} + ${winIncrement}`,
               totalWordsTyped: sql`${userStats.totalWordsTyped} + ${wordsTyped}`,
-              avgWpmTenths: sql`ROUND(((${userStats.avgWpmTenths}::bigint * ${userStats.gamesPlayed}::bigint) + ${input.wpmTenths}::bigint)::numeric / (${userStats.gamesPlayed} + 1))::integer`,
+              avgWpmTenths: sql`ROUND(((${userStats.avgWpmTenths}::bigint * ${userStats.cleanGamesPlayed}::bigint) + ${input.wpmTenths}::bigint)::numeric / (${userStats.cleanGamesPlayed} + 1))::integer`,
               updatedAt: achievedAt,
             },
       });

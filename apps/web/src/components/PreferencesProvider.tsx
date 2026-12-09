@@ -414,7 +414,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
       const chained = saveTask
         .then(async () => {
-          if (putGenerationRef.current === startGen) {
+          if (
+            inFlightPutRef.current === chained &&
+            putGenerationRef.current === startGen
+          ) {
             await runQueuedPuts(activeUserId, startGen);
           }
         })
