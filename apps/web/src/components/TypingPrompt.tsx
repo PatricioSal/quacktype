@@ -316,8 +316,10 @@ export function TypingPrompt({
                 data-word-index={wordIndex}
                 data-word-state={wordState}
                 data-word-error={hasCompletedError ? "true" : undefined}
-                className={`relative inline-flex items-baseline ${
-                  hasCompletedError ? "border-b border-[var(--error)]/60" : ""
+                className={`relative inline-flex items-baseline border-b ${
+                  hasCompletedError
+                    ? "border-[var(--error)]/60"
+                    : "border-transparent"
                 }`}
               >
                 {Array.from(targetWord).map((expectedChar, charIndex) => {
@@ -344,18 +346,13 @@ export function TypingPrompt({
                       ? `rounded-[2px] bg-[var(--caret)] !text-[var(--bg)] ${caretTransitionClass}`
                       : "";
 
-                  const underlineCaretClass =
-                    isCaretTarget && caretStyle === "underline"
-                      ? `border-b-2 border-[var(--caret)] ${caretTransitionClass}`
-                      : "";
-
                   return (
                     <span
                       key={charIndex}
                       data-char-index={charIndex}
                       data-char-state={charState}
                       data-caret-active={isCaretTarget ? "true" : undefined}
-                      className={`relative inline-block ${stateColorClass} ${blockCaretClass} ${underlineCaretClass}`}
+                      className={`relative inline-block ${stateColorClass} ${blockCaretClass}`}
                     >
                       {isCaretTarget && caretStyle === "bar" ? (
                         <span
@@ -365,6 +362,12 @@ export function TypingPrompt({
                               ? "animate-pulse"
                               : ""
                           }`}
+                        />
+                      ) : null}
+                      {isCaretTarget && caretStyle === "underline" ? (
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[var(--caret)] ${caretTransitionClass}`}
                         />
                       ) : null}
                       {renderRivalMarkers?.(wordIndex, charIndex)}
@@ -390,12 +393,12 @@ export function TypingPrompt({
                   <span
                     aria-hidden="true"
                     data-caret-active="true"
-                    className={`inline-block align-middle ${caretTransitionClass} ${
+                    className={`pointer-events-none absolute left-full ml-[1px] ${caretTransitionClass} ${
                       caretStyle === "block"
-                        ? "ml-[1px] h-[1.15em] w-[0.55em] rounded-[2px] bg-[var(--caret)]/80"
+                        ? "top-[0.15em] bottom-[0.15em] w-[0.45em] rounded-[2px] bg-[var(--caret)]/80"
                         : caretStyle === "underline"
-                          ? "ml-[1px] h-[1.1em] w-[0.5em] border-b-2 border-[var(--caret)]"
-                          : "ml-[1px] h-[1.15em] w-[2px] rounded-full bg-[var(--caret)]"
+                          ? "bottom-0 h-[2px] w-[0.45em] bg-[var(--caret)]"
+                          : "top-[0.15em] bottom-[0.15em] w-[2px] rounded-full bg-[var(--caret)]"
                     }`}
                   />
                 ) : null}
