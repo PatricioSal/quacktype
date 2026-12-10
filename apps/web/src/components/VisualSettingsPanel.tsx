@@ -30,7 +30,7 @@ import {
   DuckAvatar,
 } from "./DuckAvatar";
 import { usePreferences } from "./PreferencesProvider";
-import { DuckTrailEffect, getTrailBarBackground } from "./RaceTrack";
+import { DuckTrailEffect, TrailGlyph, getTrailBarBackground } from "./RaceTrack";
 import {
   SOUND_PACK_OPTIONS,
   playFinishChime,
@@ -362,12 +362,12 @@ export function VisualSettingsPanel() {
       className="space-y-6"
     >
       {/* Two-Column Hero: Page Appearance vs. My Duck (Theme-Independent) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         {/* Left Column: Page Appearance */}
-        <div className="flex flex-col justify-between gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+        <div className="flex flex-col gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
           <div className="space-y-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3.5">
-              <div>
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
+              <div className="min-w-0">
                 <h2
                   id="visual-settings-heading"
                   className="text-base font-semibold tracking-tight text-[var(--text)]"
@@ -378,16 +378,16 @@ export function VisualSettingsPanel() {
                   Changes colors &amp; typography only — never changes your duck
                 </p>
               </div>
-              <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted)]">
-                Always Free
+              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-medium text-[var(--muted)]">
+                5 free · Custom Pro
               </span>
             </div>
 
             {/* Page Themes */}
             <div className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                  Page Theme
+                <h3 className="text-xs font-medium text-[var(--muted)]">
+                  Page theme
                 </h3>
                 <span className="text-xs text-[var(--muted)]">
                   {getThemeDisplayName(visual.theme)}
@@ -667,8 +667,8 @@ export function VisualSettingsPanel() {
 
             {/* Typography & Caret */}
             <div className="space-y-4 border-t border-[var(--border)] pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Typography &amp; Caret
+              <h3 className="text-xs font-medium text-[var(--muted)]">
+                Typography &amp; caret
               </h3>
 
               <div className="space-y-2">
@@ -688,15 +688,15 @@ export function VisualSettingsPanel() {
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => updateVisual({ fontFamily: font.id })}
-                        className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        className={`flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                           isSelected
                             ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
                             : "border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:border-[var(--accent)]/50"
                         }`}
                       >
-                        <span className="truncate">{font.label}</span>
+                        <span className="leading-tight">{font.label}</span>
                         <span
-                          className="ml-1.5 shrink-0 text-[11px] text-[var(--muted)]"
+                          className="text-[11px] text-[var(--muted)]"
                           style={{ fontFamily: font.fontCss }}
                         >
                           {font.sample}
@@ -707,7 +707,7 @@ export function VisualSettingsPanel() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-4">
                 <div className="space-y-2">
                   <span className="text-xs font-medium text-[var(--text)]">
                     Font Size
@@ -715,7 +715,7 @@ export function VisualSettingsPanel() {
                   <div
                     role="group"
                     aria-label="Font size"
-                    className="grid grid-cols-3 gap-1.5"
+                    className="grid grid-cols-3 gap-2"
                   >
                     {SIZE_OPTIONS.map((size) => {
                       const isSelected = visual.fontSize === size.id;
@@ -725,7 +725,7 @@ export function VisualSettingsPanel() {
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => updateVisual({ fontSize: size.id })}
-                          className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                          className={`whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                             isSelected
                               ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
                               : "border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:border-[var(--accent)]/50"
@@ -745,7 +745,7 @@ export function VisualSettingsPanel() {
                   <div
                     role="group"
                     aria-label="Caret style"
-                    className="grid grid-cols-3 gap-1.5"
+                    className="grid grid-cols-3 gap-2"
                   >
                     {CARET_OPTIONS.map((caret) => {
                       const isSelected = visual.caretStyle === caret.id;
@@ -755,7 +755,7 @@ export function VisualSettingsPanel() {
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => updateVisual({ caretStyle: caret.id })}
-                          className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                          className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                             isSelected
                               ? "border-[var(--accent)] bg-[var(--surface-alt)] text-[var(--accent)]"
                               : "border-[var(--border)] bg-[var(--bg)]/60 text-[var(--text)] hover:border-[var(--accent)]/50"
@@ -776,13 +776,101 @@ export function VisualSettingsPanel() {
                 </div>
               </div>
             </div>
+
+            {/* Live Typing Text Box Preview */}
+            <div className="border-t border-[var(--border)] pt-4">
+              <div
+                data-testid="visual-text-preview"
+                data-preview-theme={visual.theme}
+                data-preview-font={visual.fontFamily}
+                data-preview-size={visual.fontSize}
+                data-preview-caret={visual.caretStyle}
+                data-preview-smooth-caret={String(visual.smoothCaret)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-medium text-[var(--muted)]">
+                      Live Text Preview
+                    </span>
+                    {visual.showLiveWpm ? (
+                      <span
+                        data-testid="preview-live-wpm"
+                        className="font-mono font-semibold tabular-nums text-[var(--accent)]"
+                      >
+                        94 WPM
+                      </span>
+                    ) : null}
+                    {visual.showLiveAccuracy ? (
+                      <span
+                        data-testid="preview-live-accuracy"
+                        className="font-mono font-semibold tabular-nums text-[var(--accent-secondary)]"
+                      >
+                        97.4%
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
+                    <span>{getThemeDisplayName(visual.theme)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="uppercase">{visual.fontSize}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{visual.caretStyle} caret</span>
+                  </div>
+                </div>
+
+                <p
+                  aria-label="Sample typing prompt preview"
+                  className="mt-3.5 select-none break-words"
+                  style={{
+                    fontFamily: "var(--font-typing)",
+                    fontSize: "var(--typing-font-size)",
+                    lineHeight: "var(--typing-line-height)",
+                  }}
+                >
+                  <span className="text-[var(--text)]">The quick brown </span>
+                  <span className="text-[var(--text)]">f</span>
+                  <span className="text-[var(--error)] underline decoration-[var(--error)]/70 underline-offset-4">
+                    p
+                  </span>
+                  <span className="text-[var(--text)]">x </span>
+                  <span className="text-[var(--text)]">ju</span>
+                  <span
+                    data-testid="preview-caret"
+                    data-caret-style={visual.caretStyle}
+                    className={`relative inline-block ${
+                      visual.smoothCaret
+                        ? "transition-all duration-100 ease-out"
+                        : ""
+                    } ${
+                      visual.caretStyle === "block"
+                        ? "rounded-[2px] bg-[var(--caret)] text-[var(--bg)]"
+                        : visual.caretStyle === "underline"
+                          ? "border-b-2 border-[var(--caret)] text-[var(--muted)]"
+                          : "text-[var(--muted)]"
+                    }`}
+                  >
+                    {visual.caretStyle === "bar" ? (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -left-[1px] top-[0.12em] bottom-[0.12em] w-[2px] rounded-full bg-[var(--caret)]"
+                      />
+                    ) : null}
+                    m
+                  </span>
+                  <span className="text-[var(--muted)]/80">
+                    ps over the lazy keyboard at 98 wpm.
+                  </span>
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Right Column: My Duck (Theme-Independent) */}
         <div
           data-testid="duck-customizer-panel"
-          className="flex flex-col justify-between gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+          className="flex flex-col gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
         >
           <div className="space-y-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3.5">
@@ -868,8 +956,8 @@ export function VisualSettingsPanel() {
 
             {/* Duck Finish / Color */}
             <div className="space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Duck Finish / Color
+              <h3 className="text-xs font-medium text-[var(--muted)]">
+                Duck finish
               </h3>
               <div
                 role="group"
@@ -960,7 +1048,7 @@ export function VisualSettingsPanel() {
 
             {/* Accessory */}
             <div className="space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+              <h3 className="text-xs font-medium text-[var(--muted)]">
                 Accessory
               </h3>
               <div
@@ -1002,8 +1090,8 @@ export function VisualSettingsPanel() {
 
             {/* Race Trail */}
             <div className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Race Trail
+              <h3 className="text-xs font-medium text-[var(--muted)]">
+                Race trail
               </h3>
               <div
                 role="group"
@@ -1043,19 +1131,7 @@ export function VisualSettingsPanel() {
                             ),
                           }}
                         />
-                        {option.id === "subtle-ripple" ? (
-                          <span className="ml-1 text-[10px] font-bold text-cyan-300">
-                            ≈
-                          </span>
-                        ) : option.id === "sparks" ? (
-                          <span className="ml-1 text-[10px] font-bold text-amber-300">
-                            ✦⚡
-                          </span>
-                        ) : option.id === "gold-stardust" ? (
-                          <span className="ml-1 text-[10px] font-bold text-amber-300">
-                            ★✦
-                          </span>
-                        ) : null}
+                        <TrailGlyph trail={option.id} className="ml-1" />
                       </span>
                       <span className="leading-tight">{option.label}</span>
                       {isLocked ? (
@@ -1071,8 +1147,8 @@ export function VisualSettingsPanel() {
 
             {/* Portrait Frame */}
             <div className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Portrait Frame
+              <h3 className="text-xs font-medium text-[var(--muted)]">
+                Portrait frame
               </h3>
               <div
                 role="group"
@@ -1121,92 +1197,8 @@ export function VisualSettingsPanel() {
         </div>
       </div>
 
-      {/* Live Text Preview + Profile Name + HUD/Audio Toggles */}
+      {/* Profile Name + HUD/Audio Toggles */}
       <div className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        {/* Live Typing Text Box Preview */}
-        <div
-          data-testid="visual-text-preview"
-          data-preview-theme={visual.theme}
-          data-preview-font={visual.fontFamily}
-          data-preview-size={visual.fontSize}
-          data-preview-caret={visual.caretStyle}
-          data-preview-smooth-caret={String(visual.smoothCaret)}
-          className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-medium text-[var(--muted)]">
-                Live Text Preview
-              </span>
-              {visual.showLiveWpm ? (
-                <span
-                  data-testid="preview-live-wpm"
-                  className="font-mono font-semibold tabular-nums text-[var(--accent)]"
-                >
-                  94 WPM
-                </span>
-              ) : null}
-              {visual.showLiveAccuracy ? (
-                <span
-                  data-testid="preview-live-accuracy"
-                  className="font-mono font-semibold tabular-nums text-[var(--accent-secondary)]"
-                >
-                  97.4%
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
-              <span>{getThemeDisplayName(visual.theme)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="uppercase">{visual.fontSize}</span>
-              <span aria-hidden="true">·</span>
-              <span>{visual.caretStyle} caret</span>
-            </div>
-          </div>
-
-          <p
-            aria-label="Sample typing prompt preview"
-            className="mt-3.5 select-none break-words"
-            style={{
-              fontFamily: "var(--font-typing)",
-              fontSize: "var(--typing-font-size)",
-              lineHeight: "var(--typing-line-height)",
-            }}
-          >
-            <span className="text-[var(--text)]">The quick brown </span>
-            <span className="text-[var(--text)]">f</span>
-            <span className="text-[var(--error)] underline decoration-[var(--error)]/70 underline-offset-4">
-              p
-            </span>
-            <span className="text-[var(--text)]">x </span>
-            <span className="text-[var(--text)]">ju</span>
-            <span
-              data-testid="preview-caret"
-              data-caret-style={visual.caretStyle}
-              className={`relative inline-block ${
-                visual.smoothCaret ? "transition-all duration-100 ease-out" : ""
-              } ${
-                visual.caretStyle === "block"
-                  ? "rounded-[2px] bg-[var(--caret)] text-[var(--bg)]"
-                  : visual.caretStyle === "underline"
-                    ? "border-b-2 border-[var(--caret)] text-[var(--muted)]"
-                    : "text-[var(--muted)]"
-              }`}
-            >
-              {visual.caretStyle === "bar" ? (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -left-[1px] top-[0.12em] bottom-[0.12em] w-[2px] rounded-full bg-[var(--caret)]"
-                />
-              ) : null}
-              m
-            </span>
-            <span className="text-[var(--muted)]/80">
-              ps over the lazy keyboard at 98 wpm.
-            </span>
-          </p>
-        </div>
-
         {/* Guest Nickname Editor */}
         <form onSubmit={handleNameSubmit} noValidate className="space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

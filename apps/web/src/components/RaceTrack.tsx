@@ -122,6 +122,87 @@ export function getTrailBarBackground(
   }
 }
 
+export function TrailGlyph({
+  trail,
+  className = "",
+}: {
+  trail: DuckTrail;
+  className?: string;
+}) {
+  if (trail === "minimal-line") {
+    return null;
+  }
+
+  if (trail === "subtle-ripple") {
+    return (
+      <svg
+        width="14"
+        height="12"
+        viewBox="0 0 14 12"
+        fill="none"
+        aria-hidden="true"
+        className={`shrink-0 text-cyan-300 ${className}`}
+      >
+        <path
+          d="M1 4c1.2-1.2 2.4-1.2 3.6 0s2.4 1.2 3.6 0 2.4-1.2 3.6 0"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M2.2 8.5c1.1-1 2.2-1 3.3 0s2.2 1 3.3 0 2.2-1 3.3 0"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+      </svg>
+    );
+  }
+
+  if (trail === "sparks") {
+    return (
+      <svg
+        width="14"
+        height="12"
+        viewBox="0 0 14 12"
+        fill="none"
+        aria-hidden="true"
+        className={`shrink-0 text-amber-300 ${className}`}
+      >
+        <path
+          d="M8.5 1.5L4.5 6.5h3L6 10.5l4.5-5h-3l1-4z"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
+  // "gold-stardust" (Supporter)
+  return (
+    <svg
+      width="14"
+      height="12"
+      viewBox="0 0 14 12"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 text-amber-300 ${className}`}
+    >
+      <path
+        d="M5.5 1.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <circle cx="11" cy="3" r="1" fill="currentColor" opacity="0.8" />
+      <circle cx="10.5" cy="9.5" r="0.9" fill="currentColor" opacity="0.65" />
+    </svg>
+  );
+}
+
 export function DuckTrailEffect({
   trail,
   progressPercent,
@@ -135,54 +216,19 @@ export function DuckTrailEffect({
     return null;
   }
 
-  if (trail === "subtle-ripple") {
-    return (
-      <span
-        data-testid={testId}
-        data-duck-trail="subtle-ripple"
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 text-[9px] font-bold text-cyan-300/80"
-        style={{
-          left: `${Math.max(1, progressPercent - 7)}%`,
-        }}
-      >
-        <span>≈</span>
-        <span className="opacity-65">≈</span>
-      </span>
-    );
-  }
+  const offset = trail === "gold-stardust" ? 8 : 7;
 
-  if (trail === "sparks") {
-    return (
-      <span
-        data-testid={testId}
-        data-duck-trail="sparks"
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 text-[9px] font-bold text-amber-300"
-        style={{
-          left: `${Math.max(1, progressPercent - 7)}%`,
-        }}
-      >
-        <span>✦</span>
-        <span className="opacity-70">⚡</span>
-      </span>
-    );
-  }
-
-  // "gold-stardust" (Supporter)
   return (
     <span
       data-testid={testId}
-      data-duck-trail="gold-stardust"
+      data-duck-trail={trail}
       aria-hidden="true"
-      className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1 text-[10px] font-bold text-amber-300 drop-shadow-[0_0_4px_rgba(250,204,21,0.7)]"
+      className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center"
       style={{
-        left: `${Math.max(1, progressPercent - 8)}%`,
+        left: `${Math.max(1, progressPercent - offset)}%`,
       }}
     >
-      <span>★</span>
-      <span className="text-[8px] text-yellow-200">✦</span>
-      <span className="text-[7px] opacity-75">•</span>
+      <TrailGlyph trail={trail} />
     </span>
   );
 }

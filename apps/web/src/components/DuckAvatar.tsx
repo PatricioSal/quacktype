@@ -549,9 +549,9 @@ export function DuckAvatar({
   const activeFrame = resolved.frame ?? "default";
   const frameClasses =
     activeFrame === "supporter-gold"
-      ? "border-2 border-amber-400 bg-gradient-to-br from-[#1f1b10] to-[#12161d] shadow-[0_0_12px_rgba(250,204,21,0.28)]"
+      ? "border-2 border-amber-400/90 bg-gradient-to-br from-[#1f1b10] to-[#12161d] ring-1 ring-amber-300/30"
       : activeFrame === "supporter-holo"
-        ? "border-2 border-cyan-300 bg-gradient-to-br from-[#162032] via-[#221836] to-[#13292b] shadow-[0_0_12px_rgba(56,189,248,0.28)]"
+        ? "border-2 border-cyan-300/90 bg-gradient-to-br from-[#162032] via-[#221836] to-[#13292b] ring-1 ring-cyan-300/30"
         : "border border-[#262f3f] bg-[#141923]";
 
   return (
