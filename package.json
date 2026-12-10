@@ -1,6 +1,7 @@
 {
   "name": "typing-game",
   "private": true,
+  "license": "MIT",
   "packageManager": "pnpm@12.26.0",
   "scripts": {
     "dev": "corepack pnpm --filter @typing-game/web dev",
