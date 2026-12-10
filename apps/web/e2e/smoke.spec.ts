@@ -240,9 +240,11 @@ test.describe("Production no-DB E2E smoke suite", () => {
     await expect(
       page.getByRole("button", { name: "Save Custom Layout" }),
     ).toHaveCount(0);
-    await expect(
-      page.getByText(/Pro Required for Custom Layouts/i),
-    ).toBeVisible();
+    const supportLink = page.getByRole("link", {
+      name: /Unlock with Supporter Pack/i,
+    });
+    await expect(supportLink).toBeVisible();
+    await expect(supportLink).toHaveAttribute("href", "/support");
     await expect(
       page
         .getByRole("group", { name: "Race track position" })
