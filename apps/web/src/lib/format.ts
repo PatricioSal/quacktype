@@ -21,6 +21,12 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 });
 
+const MEMBER_SINCE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 /** Formats net/gross WPM stored in tenths (e.g. `1124` -> `"112.4"`). */
 export function formatWpm(wpmTenths: number): string {
   return (wpmTenths / 10).toFixed(1);
@@ -43,6 +49,40 @@ export function formatDate(isoString: string): string {
     return "—";
   }
   return DATE_FORMATTER.format(parsed);
+}
+
+/** Formats a `"YYYY-MM"` UTC member-since string (e.g. `"2026-12"` -> `"Dec 2026"`). */
+export function formatMemberSince(yearMonth: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(yearMonth);
+  if (!match) {
+    return "—";
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) {
+    return "—";
+  }
+  return MEMBER_SINCE_FORMATTER.format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+/**
+ * Extracts the underlying user ID for an authenticated multiplayer participant,
+ * returning `null` for guests and bots.
+ */
+export function extractPublicPlayerUserId(player: {
+  playerId: string;
+  isGuest: boolean;
+  role: string;
+}): string | null {
+  if (
+    player.isGuest ||
+    player.role === "bot" ||
+    !player.playerId.startsWith("user:") ||
+    player.playerId.length <= 5
+  ) {
+    return null;
+  }
+  return player.playerId.slice("user:".length);
 }
 
 /** Maps a difficulty id to its human-readable display label. */

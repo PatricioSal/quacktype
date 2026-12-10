@@ -182,6 +182,7 @@ describe("User Profile API (/api/profile, PGlite real Postgres)", () => {
       plan: "pro",
       role: "user",
       badge: "supporter",
+      profilePublic: true,
     });
 
     expect(res.body.stats.gamesPlayed).toBe(27);

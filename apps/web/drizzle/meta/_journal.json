@@ -43,6 +43,13 @@
       "when": 1796854406363,
       "tag": "0005_redundant_gorilla_man",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796864867186,
+      "tag": "0006_bouncy_jimmy_woo",
+      "breakpoints": true
     }
   ]
 }

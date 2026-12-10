@@ -118,6 +118,7 @@ export async function handleGetPreferences(
       displayName: resolveDisplayName(userRow.displayName, userRow.name),
       plan,
       role,
+      profilePublic: Boolean(userRow.profilePublic),
       ...(cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
       ...(isDonor ? { isDonor: true } : {}),
       ...(userRow.totalDonatedCents > 0
@@ -235,16 +236,25 @@ export async function handleUpdatePreferences(
       });
 
     let nextDisplayName = resolveDisplayName(userRow.displayName, userRow.name);
+    let nextProfilePublic = Boolean(userRow.profilePublic);
 
-    if (body.displayName !== undefined) {
-      await tx
-        .update(users)
-        .set({
-          displayName: body.displayName,
-          updatedAt: now,
-        })
-        .where(eq(users.id, userId));
-      nextDisplayName = body.displayName;
+    if (body.displayName !== undefined || body.profilePublic !== undefined) {
+      const userUpdates: {
+        displayName?: string;
+        profilePublic?: boolean;
+        updatedAt: Date;
+      } = { updatedAt: now };
+
+      if (body.displayName !== undefined) {
+        userUpdates.displayName = body.displayName;
+        nextDisplayName = body.displayName;
+      }
+      if (body.profilePublic !== undefined) {
+        userUpdates.profilePublic = body.profilePublic;
+        nextProfilePublic = body.profilePublic;
+      }
+
+      await tx.update(users).set(userUpdates).where(eq(users.id, userId));
     }
 
     return {
@@ -253,6 +263,7 @@ export async function handleUpdatePreferences(
       displayName: nextDisplayName,
       plan: authoritativePlan,
       role: authoritativeRole,
+      profilePublic: nextProfilePublic,
       ...(cyberDuckUnlocked ? { cyberDuckUnlocked: true } : {}),
       ...(isDonor ? { isDonor: true } : {}),
       ...(userRow.totalDonatedCents > 0

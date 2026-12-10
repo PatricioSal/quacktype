@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LeaderboardView } from "@/components/LeaderboardView";
+import { PlayerSearchBar } from "@/components/PlayerSearchBar";
 
 export const metadata: Metadata = {
   title: "Global Leaderboard — QuackType",
@@ -20,6 +21,7 @@ export default function LeaderboardPage() {
         </p>
       </header>
 
+      <PlayerSearchBar />
       <LeaderboardView />
     </main>
   );

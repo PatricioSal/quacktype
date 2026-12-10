@@ -1,5 +1,6 @@
 import type {
   Difficulty,
+  FriendshipStatus,
   LayoutConfig,
   MatchMode,
   Plan,
@@ -32,6 +33,7 @@ export const users = pgTable("users", {
   donatedAt: timestamp("donated_at", { withTimezone: true }),
   totalDonatedCents: integer("total_donated_cents").notNull().default(0),
   stripeCustomerId: text("stripe_customer_id").unique(),
+  profilePublic: boolean("profile_public").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -224,6 +226,39 @@ export const rateLimits = pgTable(
   (table) => [index("idx_rate_limits_last_request").on(table.lastRequest)],
 );
 
+export const friendships = pgTable(
+  "friendships",
+  {
+    userLowId: text("user_low_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userHighId: text("user_high_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status")
+      .$type<FriendshipStatus>()
+      .notNull()
+      .default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "pk_friendships",
+      columns: [table.userLowId, table.userHighId],
+    }),
+    index("idx_friendships_low_status").on(table.userLowId, table.status),
+    index("idx_friendships_high_status").on(table.userHighId, table.status),
+  ],
+);
+
 export const schema = {
   users,
   sessions,
@@ -235,6 +270,7 @@ export const schema = {
   recentMatches,
   payments,
   rateLimits,
+  friendships,
 };
 
 export const BETTER_AUTH_SCHEMA = {

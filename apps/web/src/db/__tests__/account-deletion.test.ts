@@ -13,6 +13,7 @@ import { handleDeleteAccount } from "../../lib/account-service";
 import type { AppDatabase } from "../index";
 import {
   accounts,
+  friendships,
   leaderboardEntries,
   recentMatches,
   schema,
@@ -177,6 +178,22 @@ describe("handleDeleteAccount (PGlite cascading deletion)", () => {
   it("returns 200 and cascade-deletes all user rows across dependent tables while leaving other users intact", async () => {
     await seedFullUser(db, "user-1", "Alice");
     await seedFullUser(db, "user-2", "Bob");
+    await seedFullUser(db, "user-3", "Carol");
+
+    await db.insert(friendships).values([
+      {
+        userLowId: "user-1",
+        userHighId: "user-2",
+        requesterId: "user-1",
+        status: "accepted",
+      },
+      {
+        userLowId: "user-2",
+        userHighId: "user-3",
+        requesterId: "user-2",
+        status: "accepted",
+      },
+    ]);
 
     const result = await handleDeleteAccount({
       db,
@@ -193,6 +210,19 @@ describe("handleDeleteAccount (PGlite cascading deletion)", () => {
     expect(
       await db.select().from(users).where(eq(users.id, "user-1")),
     ).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(friendships)
+        .where(eq(friendships.userLowId, "user-1")),
+    ).toHaveLength(0);
+    // Unrelated friendship (user-2 <-> user-3) remains intact
+    expect(
+      await db
+        .select()
+        .from(friendships)
+        .where(eq(friendships.userLowId, "user-2")),
+    ).toHaveLength(1);
     expect(
       await db.select().from(sessions).where(eq(sessions.userId, "user-1")),
     ).toHaveLength(0);

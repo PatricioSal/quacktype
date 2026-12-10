@@ -201,6 +201,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       displayName: "FreeRunner",
       plan: "free",
       role: "user",
+      profilePublic: true,
     });
     expect("customPresets" in res.body).toBe(false);
 
@@ -260,6 +261,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       displayName: "SpeedyFree",
       plan: "free",
       role: "user",
+      profilePublic: true,
     });
 
     // Round-trip via GET
@@ -440,6 +442,7 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       displayName: "GrandMaster",
       plan: "pro",
       role: "user",
+      profilePublic: true,
     });
 
     // Partial update preserves existing activeLayout

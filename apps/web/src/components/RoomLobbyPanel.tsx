@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   MAX_PLAYERS,
@@ -11,7 +12,7 @@ import {
   type RoomPlayerState,
   type RoomSnapshot,
 } from "@typing-game/shared";
-import { DIFFICULTY_OPTIONS } from "@/lib/format";
+import { DIFFICULTY_OPTIONS, extractPublicPlayerUserId } from "@/lib/format";
 import { DuckAvatar } from "./DuckAvatar";
 import { PlayerBadge } from "./PlayerBadge";
 
@@ -154,6 +155,7 @@ export function RoomLobbyPanel({
           <ul className="flex flex-col gap-2.5">
             {room.players.map((player) => {
               const isSelf = player.playerId === room.selfPlayerId;
+              const publicUserId = extractPublicPlayerUserId(player);
               const playerDuck =
                 player.role === "bot"
                   ? { finish: "cyber-duck" as const, accessory: "none" as const, trail: "minimal-line" as const }
@@ -172,13 +174,24 @@ export function RoomLobbyPanel({
                   <div className="flex min-w-0 items-center gap-2.5">
                     <DuckAvatar duck={playerDuck} size={28} framed />
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span
-                        className={`truncate text-sm font-medium ${
-                          isSelf ? "text-[var(--accent)]" : "text-[var(--text)]"
-                        }`}
-                      >
-                        {player.displayName}
-                      </span>
+                      {publicUserId ? (
+                        <Link
+                          href={`/players/${encodeURIComponent(publicUserId)}`}
+                          className={`truncate text-sm font-medium transition-colors hover:text-[var(--accent)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                            isSelf ? "text-[var(--accent)]" : "text-[var(--text)]"
+                          }`}
+                        >
+                          {player.displayName}
+                        </Link>
+                      ) : (
+                        <span
+                          className={`truncate text-sm font-medium ${
+                            isSelf ? "text-[var(--accent)]" : "text-[var(--text)]"
+                          }`}
+                        >
+                          {player.displayName}
+                        </span>
+                      )}
                       <PlayerBadge badge={player.badge} variant="compact" />
                       {isSelf ? (
                         <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
