@@ -63,7 +63,7 @@ describe("AppNav", () => {
   });
 
   it("marks nested route links active when pathname matches prefix", () => {
-    usePathnameMock.mockReturnValue("/settings/profile");
+    usePathnameMock.mockReturnValue("/leaderboard/global");
 
     render(
       <PreferencesProvider>
@@ -71,12 +71,46 @@ describe("AppNav", () => {
       </PreferencesProvider>,
     );
 
-    expect(screen.getByRole("link", { name: /^settings$/i })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(
+      screen.getByRole("link", { name: /^leaderboard$/i }),
+    ).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /^solo$/i })).not.toHaveAttribute(
       "aria-current",
+    );
+  });
+
+  it("omits Profile and Settings tabs and renders Friends as an icon link in the top-right bar", () => {
+    usePathnameMock.mockReturnValue("/friends");
+
+    const { rerender } = render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    expect(
+      screen.queryByRole("link", { name: /^profile$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^settings$/i }),
+    ).not.toBeInTheDocument();
+
+    const friendsLink = screen.getByRole("link", { name: /^friends$/i });
+    expect(friendsLink).toHaveAttribute("href", "/friends");
+    expect(friendsLink).toHaveAttribute("aria-current", "page");
+    expect(friendsLink.textContent).toBe("");
+    expect(friendsLink.querySelector("svg")).not.toBeNull();
+
+    usePathnameMock.mockReturnValue("/friends/requests");
+    rerender(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.getByRole("link", { name: /^friends$/i })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
   });
 

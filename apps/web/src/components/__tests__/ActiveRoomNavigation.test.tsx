@@ -181,8 +181,8 @@ describe("ActiveRoomProvider, AppNav, LeaveRoomDialog, ActiveRoomHost & RoomRout
       latestReportRoomState?.({ status: "waiting", countdownSeconds: null });
     });
 
-    // Leaderboard and Settings navigate normally without prompting
-    for (const label of [/^leaderboard$/i, /^settings$/i]) {
+    // Leaderboard, Friends, and Support navigate normally without prompting
+    for (const label of [/^leaderboard$/i, /^friends$/i, /^support$/i]) {
       const link = screen.getByRole("link", { name: label });
       const navEvt = new MouseEvent("click", { bubbles: true, cancelable: true });
       fireEvent(link, navEvt);

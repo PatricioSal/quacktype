@@ -123,12 +123,12 @@ test.describe("Realtime multiplayer E2E suite", () => {
       await expect(lobbyB).toContainText("2 / 4");
       await expect(lobbyA).toContainText("2 / 4");
 
-      // Context A navigates away to /settings while keeping the room connected via nav-room-tab.
+      // Context A navigates away to /leaderboard while keeping the room connected via nav-room-tab.
       const navA = pageA.getByRole("navigation", { name: "Primary navigation" });
-      await navA.getByRole("link", { name: "Settings" }).click();
-      await expect(pageA).toHaveURL(/\/settings$/);
+      await navA.getByRole("link", { name: "Leaderboard" }).click();
+      await expect(pageA).toHaveURL(/\/leaderboard$/);
       await expect(
-        pageA.getByRole("heading", { name: "Settings", exact: true }),
+        pageA.getByRole("heading", { name: "Global Leaderboard", exact: true }),
       ).toBeVisible();
       await expect(pageA.getByTestId("active-room-host")).toBeHidden();
 

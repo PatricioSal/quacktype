@@ -15,9 +15,6 @@ const NAV_ITEMS = [
   { href: "/", label: "Solo" },
   { href: "/multiplayer", label: "Multiplayer" },
   { href: "/leaderboard", label: "Leaderboard" },
-  { href: "/friends", label: "Friends" },
-  { href: "/profile", label: "Profile" },
-  { href: "/settings", label: "Settings" },
   { href: "/support", label: "Support" },
 ] as const;
 
@@ -53,6 +50,8 @@ export function AppNav() {
   const { activeRoomCode, roomStatus, countdownSeconds, requestLeave } =
     useActiveRoom();
   const isRoomActive = isRoomRouteMatch(pathname, activeRoomCode);
+  const isFriendsActive =
+    pathname === "/friends" || Boolean(pathname?.startsWith("/friends/"));
 
   const handleProtectedClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -155,6 +154,34 @@ export function AppNav() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/friends"
+            aria-label="Friends"
+            title="Friends"
+            aria-current={isFriendsActive ? "page" : undefined}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              isFriendsActive
+                ? "border-[var(--accent)]/60 bg-[var(--accent)]/15 text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface-alt)] text-[var(--muted)] hover:border-[var(--accent)]/60 hover:text-[var(--text)]"
+            }`}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          </Link>
           <AuthMenu />
         </div>
       </nav>
