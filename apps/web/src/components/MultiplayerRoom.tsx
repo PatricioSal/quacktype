@@ -517,10 +517,12 @@ export function MultiplayerRoom({
       activeLayout.raceTrackPosition === "right");
   const isRightTrack =
     showRaceTrack && activeLayout.raceTrackPosition === "right";
+  const showRivalCursors = visual.showRivalCursors ?? true;
   const showInlineCursors =
-    activeLayout.raceTrackPosition === "inline-only" ||
-    activeLayout.rivalDisplay === "inline-cursors" ||
-    activeLayout.rivalDisplay === "both";
+    showRivalCursors &&
+    (activeLayout.raceTrackPosition === "inline-only" ||
+      activeLayout.rivalDisplay === "inline-cursors" ||
+      activeLayout.rivalDisplay === "both");
 
   const activeRivals = useMemo(() => {
     if (!room || !showInlineCursors) {

@@ -407,6 +407,7 @@ export const VisualSettingsSchema = z.object({
   fontSize: FontSizeSchema,
   caretStyle: CaretStyleSchema,
   smoothCaret: z.boolean(),
+  showRivalCursors: z.boolean().optional(),
   showLiveWpm: z.boolean(),
   showLiveAccuracy: z.boolean(),
   soundEnabled: z.boolean(),

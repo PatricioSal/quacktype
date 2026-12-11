@@ -120,6 +120,40 @@ describe("VisualSettingsSchema", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("validates optional showRivalCursors as a free visual setting", () => {
+    expect(
+      VisualSettingsSchema.parse({
+        ...DEFAULT_VISUAL_SETTINGS,
+        showRivalCursors: false,
+      }).showRivalCursors,
+    ).toBe(false);
+    expect(
+      VisualSettingsSchema.parse({
+        ...DEFAULT_VISUAL_SETTINGS,
+        showRivalCursors: true,
+      }).showRivalCursors,
+    ).toBe(true);
+    expect(
+      VisualSettingsSchema.safeParse({
+        ...DEFAULT_VISUAL_SETTINGS,
+        showRivalCursors: "no",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      hasUnauthorizedSupporterVisuals(
+        { ...DEFAULT_VISUAL_SETTINGS, showRivalCursors: false },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      sanitizeVisualSettingsForEntitlement(
+        { ...DEFAULT_VISUAL_SETTINGS, showRivalCursors: false },
+        { isPro: false, cyberDuckUnlocked: false },
+      ).showRivalCursors,
+    ).toBe(false);
+  });
 });
 
 describe("LayoutConfigSchema and presets", () => {

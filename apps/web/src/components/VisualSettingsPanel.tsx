@@ -1308,6 +1308,16 @@ export function VisualSettingsPanel() {
               }
             />
             <ToggleRow
+              label="Other Players' Carets"
+              description="Show other racers' live inline carets inside the typing prompt during multiplayer races."
+              checked={visual.showRivalCursors ?? true}
+              onToggle={() =>
+                updateVisual({
+                  showRivalCursors: !(visual.showRivalCursors ?? true),
+                })
+              }
+            />
+            <ToggleRow
               label="Live WPM"
               description="Display real-time Net WPM in the top sprint HUD."
               checked={visual.showLiveWpm}

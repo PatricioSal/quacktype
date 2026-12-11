@@ -938,4 +938,27 @@ describe("VisualSettingsPanel & LayoutCustomizer", () => {
       "supporter-holo",
     );
   });
+
+  it("allows free/guest users to toggle Other Players' Carets off, persists to localStorage, and updates the layout wireframe preview", () => {
+    renderSettingsShell();
+
+    const rivalCaretSwitch = screen.getByRole("switch", {
+      name: /other players' carets/i,
+    });
+    expect(rivalCaretSwitch).toBeEnabled();
+    expect(rivalCaretSwitch).toHaveAttribute("aria-checked", "true");
+
+    const wireframe = screen.getByTestId("layout-wireframe-preview");
+    expect(wireframe).toHaveAttribute("data-preview-rival-cursors", "true");
+    expect(wireframe).toHaveTextContent(/rival cursor/i);
+
+    fireEvent.click(rivalCaretSwitch);
+
+    expect(rivalCaretSwitch).toHaveAttribute("aria-checked", "false");
+    expect(wireframe).toHaveAttribute("data-preview-rival-cursors", "false");
+    expect(wireframe).not.toHaveTextContent(/rival cursor/i);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEYS.visual) ?? "{}");
+    expect(stored.showRivalCursors).toBe(false);
+  });
 });

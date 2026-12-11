@@ -1910,4 +1910,131 @@ describe("MultiplayerRoom", () => {
       within(podium).queryByRole("link", { name: /Pacer Bot/i }),
     ).not.toBeInTheDocument();
   });
+
+  it("hides inline rival carets for free users when showRivalCursors is false while keeping RaceTrack bars visible", () => {
+    const prefSpy = vi
+      .spyOn(preferencesModule, "usePreferences")
+      .mockReturnValue({
+        guest: {
+          guestId: "22222222-2222-4222-8222-222222222222",
+          displayName: "FreeRacer",
+        },
+        updateGuestName: vi.fn(),
+        visual: { ...DEFAULT_VISUAL_SETTINGS, showRivalCursors: false },
+        updateVisual: vi.fn(),
+        activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
+        selectFreePreset: vi.fn(),
+        saveCustomLayout: vi.fn(),
+        plan: "free",
+        role: "user",
+        canCustomizeLayout: false,
+        cyberDuckUnlocked: false,
+        isDonor: false,
+        totalDonatedCents: 0,
+        quackUnlocked: false,
+        unlockQuack: vi.fn(),
+        refreshEntitlements: vi.fn(async () => {}),
+        profilePublic: true,
+        updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
+      });
+
+    const seed = 4444;
+    const expectedPrompt = generatePrompt("easy", seed);
+    const sockets: MockWebSocket[] = [];
+    const { rerender } = render(
+      <MultiplayerRoom
+        roomCode="FR33A2"
+        realtimeBaseUrl={BASE_URL}
+        createWebSocket={(url) => {
+          const ws = new MockWebSocket(url);
+          sockets.push(ws);
+          return ws as unknown as WebSocket;
+        }}
+      />,
+    );
+
+    const ws = sockets[0]!;
+    act(() => {
+      ws.simulateOpen();
+      ws.simulateMessage({
+        type: "room_snapshot",
+        room: makeSnapshot({
+          roomCode: "FR33A2",
+          players: [
+            makePlayer({
+              playerId: "guest:22222222-2222-4222-8222-222222222222",
+              displayName: "FreeRacer",
+            }),
+            makePlayer({
+              playerId: "guest:rival-1",
+              displayName: "RivalDuck",
+              isHost: false,
+            }),
+          ],
+          selfPlayerId: "guest:22222222-2222-4222-8222-222222222222",
+        }),
+      });
+      ws.simulateMessage({
+        type: "race_started",
+        matchId: "match-free-caret-off",
+        difficulty: "easy",
+        promptSeed: seed,
+        startedAt: Date.now(),
+      });
+      ws.simulateMessage({
+        type: "player_progress",
+        playerId: "guest:rival-1",
+        completedWords: 1,
+        charIndex: expectedPrompt.words[0]!.length + 1 + 1,
+        wpmTenths: 720,
+        accuracyBps: 9800,
+      });
+    });
+
+    const raceTrack = screen.getByTestId("race-track");
+    expect(raceTrack).toHaveTextContent("RivalDuck");
+
+    const promptEl = screen.getByLabelText("Typing prompt");
+    expect(promptEl.querySelector("[data-rival-cursor]")).toBeNull();
+
+    prefSpy.mockReturnValue({
+      guest: {
+        guestId: "22222222-2222-4222-8222-222222222222",
+        displayName: "FreeRacer",
+      },
+      updateGuestName: vi.fn(),
+      visual: DEFAULT_VISUAL_SETTINGS,
+      updateVisual: vi.fn(),
+      activeLayout: BUILT_IN_LAYOUT_PRESETS.arena,
+      selectFreePreset: vi.fn(),
+      saveCustomLayout: vi.fn(),
+      plan: "free",
+      role: "user",
+      canCustomizeLayout: false,
+      cyberDuckUnlocked: false,
+      isDonor: false,
+      totalDonatedCents: 0,
+      quackUnlocked: false,
+      unlockQuack: vi.fn(),
+      refreshEntitlements: vi.fn(async () => {}),
+      profilePublic: true,
+      updateProfilePublic: vi.fn().mockResolvedValue({ ok: true }),
+    });
+
+    rerender(
+      <MultiplayerRoom
+        roomCode="FR33A2"
+        realtimeBaseUrl={BASE_URL}
+        createWebSocket={(url) => {
+          const ws2 = new MockWebSocket(url);
+          sockets.push(ws2);
+          return ws2 as unknown as WebSocket;
+        }}
+      />,
+    );
+
+    expect(
+      promptEl.querySelector('[data-rival-cursor="guest:rival-1"]'),
+    ).not.toBeNull();
+  });
 });

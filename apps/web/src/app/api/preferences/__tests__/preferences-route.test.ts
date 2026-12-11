@@ -655,4 +655,24 @@ describe("Preferences & Pro Entitlement API (/api/preferences, PGlite real Postg
       trail: "minimal-line",
     });
   });
+
+  it("allows free users to disable showRivalCursors and round-trips via GET /api/preferences", async () => {
+    const putRes = await handleUpdatePreferences(
+      {
+        visualSettings: {
+          ...DEFAULT_VISUAL_SETTINGS,
+          showRivalCursors: false,
+        },
+      },
+      { db, session: freeUser },
+    );
+    expect(putRes.status).toBe(200);
+    if (putRes.status !== 200) throw new Error("Expected 200");
+    expect(putRes.body.visualSettings.showRivalCursors).toBe(false);
+
+    const getRes = await handleGetPreferences({ db, session: freeUser });
+    expect(getRes.status).toBe(200);
+    if (getRes.status !== 200) throw new Error("Expected 200");
+    expect(getRes.body.visualSettings.showRivalCursors).toBe(false);
+  });
 });

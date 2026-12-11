@@ -137,16 +137,19 @@ function SegmentedControl<T extends string>({
 function WireframePreview({
   layout,
   hasUnsavedDraft,
+  showRivalCursors,
 }: {
   layout: LayoutConfig;
   hasUnsavedDraft: boolean;
+  showRivalCursors: boolean;
 }) {
   const showSideColumn =
     layout.raceTrackPosition === "right" || layout.sparklinePosition === "sidebar";
   const showInlineCursor =
-    layout.raceTrackPosition === "inline-only" ||
-    layout.rivalDisplay === "inline-cursors" ||
-    layout.rivalDisplay === "both";
+    showRivalCursors &&
+    (layout.raceTrackPosition === "inline-only" ||
+      layout.rivalDisplay === "inline-cursors" ||
+      layout.rivalDisplay === "both");
   const showProgressBars =
     layout.rivalDisplay === "bars" || layout.rivalDisplay === "both";
 
@@ -158,6 +161,7 @@ function WireframePreview({
       data-preview-box-width={layout.typingBoxWidth}
       data-preview-sparkline={layout.sparklinePosition}
       data-preview-rival-display={layout.rivalDisplay}
+      data-preview-rival-cursors={String(showInlineCursor)}
       data-preview-hud-density={layout.hudDensity}
       className="flex h-full flex-col justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
     >
@@ -367,12 +371,15 @@ function WireframePreview({
  */
 export function LayoutCustomizer() {
   const {
+    visual,
     activeLayout,
     selectFreePreset,
     saveCustomLayout,
     role,
     canCustomizeLayout,
   } = usePreferences();
+
+  const showRivalCursors = visual.showRivalCursors ?? true;
 
   const [draftLayout, setDraftLayout] = useState<LayoutConfig | null>(null);
   const [isSavingCustomLayout, setIsSavingCustomLayout] = useState(false);
@@ -614,15 +621,26 @@ export function LayoutCustomizer() {
               }
             />
 
-            <SegmentedControl
-              label="Rival display"
-              options={RIVAL_DISPLAY_OPTIONS}
-              value={displayedLayout.rivalDisplay}
-              disabled={!canCustomizeLayout || isSavingCustomLayout}
-              onChange={(rivalDisplay) =>
-                handleUpdateDraftLayout({ rivalDisplay })
-              }
-            />
+            <div>
+              <SegmentedControl
+                label="Rival display"
+                options={RIVAL_DISPLAY_OPTIONS}
+                value={displayedLayout.rivalDisplay}
+                disabled={!canCustomizeLayout || isSavingCustomLayout}
+                onChange={(rivalDisplay) =>
+                  handleUpdateDraftLayout({ rivalDisplay })
+                }
+              />
+              {!showRivalCursors ? (
+                <p className="mt-1.5 text-[11px] text-[var(--muted)]">
+                  Other players&apos; inline carets are currently hidden by the Other Players&apos; Carets toggle above.
+                </p>
+              ) : !canCustomizeLayout ? (
+                <p className="mt-1.5 text-[11px] text-[var(--muted)]">
+                  Want to hide other players&apos; inline carets on the Free plan? Use the Other Players&apos; Carets toggle above.
+                </p>
+              ) : null}
+            </div>
 
             <SegmentedControl
               label="HUD density"
@@ -637,6 +655,7 @@ export function LayoutCustomizer() {
         <WireframePreview
           layout={displayedLayout}
           hasUnsavedDraft={hasUnsavedDraft}
+          showRivalCursors={showRivalCursors}
         />
       </div>
     </section>
