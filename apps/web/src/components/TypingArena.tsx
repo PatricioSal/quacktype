@@ -695,7 +695,7 @@ export function TypingArena({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => handleDifficultyChange(tier.id)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  className={`min-h-[44px] min-w-[44px] rounded-full px-4 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[34px] sm:py-1.5 ${
                     isSelected
                       ? "bg-[var(--accent)]/15 text-[var(--accent)] ring-1 ring-[var(--accent)]/40"
                       : "text-[var(--muted)] hover:text-[var(--text)]"
@@ -766,7 +766,7 @@ export function TypingArena({
                 <button
                   type="button"
                   onClick={handleRestart}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[34px] sm:px-3.5 sm:py-1.5"
                 >
                   <span>Restart</span>
                 </button>

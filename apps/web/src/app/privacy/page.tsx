@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy — QuackType",
+export const metadata: Metadata = buildPageMetadata({
+  title: "Privacy Policy & Data Handling — QuackType",
   description:
     "How QuackType handles guest preferences, optional account data, leaderboards, cookies, children's privacy, and self-service account deletion.",
-};
+  path: "/privacy",
+});
 
 function getSupportEmail(): string {
   return (

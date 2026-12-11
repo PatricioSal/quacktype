@@ -50,5 +50,27 @@ describe("AppFooter", () => {
     expect(
       screen.getByRole("link", { name: /terms of service/i }),
     ).toHaveAttribute("href", "/terms");
+    expect(screen.getByRole("link", { name: /pricing/i })).toHaveAttribute(
+      "href",
+      "/pricing",
+    );
+    expect(screen.getByRole("link", { name: /^about$/i })).toHaveAttribute(
+      "href",
+      "/about",
+    );
+    expect(screen.getByRole("link", { name: /^faq$/i })).toHaveAttribute(
+      "href",
+      "/faq",
+    );
+    expect(screen.getByRole("link", { name: /changelog/i })).toHaveAttribute(
+      "href",
+      "/changelog",
+    );
+    expect(
+      screen.getByRole("link", { name: /vs typeracer/i }),
+    ).toHaveAttribute("href", "/vs/typeracer");
+    expect(
+      screen.getByRole("link", { name: /vs nitro type/i }),
+    ).toHaveAttribute("href", "/vs/nitro-type");
   });
 });

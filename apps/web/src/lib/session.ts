@@ -11,6 +11,7 @@ export type AuthenticatedUser = {
   image: string | null;
   plan: Plan;
   role: UserRole;
+  createdAt?: string;
 };
 
 export async function getServerSession(
@@ -36,6 +37,13 @@ export async function getServerSession(
   );
   const plan: Plan = user.plan === "pro" ? "pro" : "free";
   const role: UserRole = user.role === "admin" ? "admin" : "user";
+  const rawCreatedAt = (user as { createdAt?: unknown }).createdAt;
+  const createdAt =
+    rawCreatedAt instanceof Date
+      ? rawCreatedAt.toISOString()
+      : typeof rawCreatedAt === "string"
+        ? rawCreatedAt
+        : undefined;
 
   return {
     id: user.id,
@@ -44,5 +52,6 @@ export async function getServerSession(
     image: user.image ?? null,
     plan,
     role,
+    createdAt,
   };
 }

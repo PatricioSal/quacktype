@@ -49,6 +49,7 @@ export const POST = withRouteErrorBoundary(async (request: Request) => {
     db,
     stripe: getStripeClient(),
     session,
+    request,
   });
 
   return jsonNoStore(result.body, { status: result.status });

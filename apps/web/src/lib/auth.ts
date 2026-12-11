@@ -8,6 +8,7 @@ import {
 import { nextCookies } from "better-auth/next-js";
 import { getDb, isStaticTestMode, type AppDatabase } from "../db";
 import { BETTER_AUTH_SCHEMA } from "../db/schema";
+import { trackServerSignupCompleted } from "./analytics-server";
 import { DEFAULT_PLAYER_DISPLAY_NAME } from "./display-name";
 import { createBetterAuthRateLimitStorage } from "./rate-limit";
 import { TRUSTED_IP_HEADERS } from "./request-guards";
@@ -237,6 +238,29 @@ export function createAuthInstance(
                 role: "user",
               },
             };
+          },
+          after: async (user, context) => {
+            const rawCreatedAt = (user as { createdAt?: unknown }).createdAt;
+            const createdAt =
+              rawCreatedAt instanceof Date
+                ? rawCreatedAt.toISOString()
+                : typeof rawCreatedAt === "string"
+                  ? rawCreatedAt
+                  : undefined;
+            const displayName =
+              typeof user.displayName === "string" && user.displayName.trim()
+                ? user.displayName.trim()
+                : resolveInitialDisplayName(user.name);
+            const plan = user.plan === "pro" ? "pro" : "free";
+
+            await trackServerSignupCompleted({
+              userId: user.id,
+              email: user.email,
+              name: displayName,
+              plan,
+              createdAt,
+              request: context?.request,
+            });
           },
         },
       },

@@ -1,0 +1,34 @@
+# QuackType
+
+> Free browser-based competitive WPM typing game and live 4-player duck racer. Zero clicks to start a solo sprint, no account needed for guest play.
+
+## Core Features
+- **Solo Passage Sprints (`/`)**: Free-Flow 30-word Easy, 45-word Medium, and Hard passage runs with fresh randomized prompts every sprint, Strict Word Lock accuracy, live WPM / ACC / TIME HUD, and post-sprint WPM sparklines.
+- **Live 4-Player Duck Races (`/multiplayer`)**: Public matchmaking rooms and 6-character private invite codes for racing friends in real time over WebSockets, plus a labeled Pacer Bot (50, 80, or 110 WPM) when practicing or warming up.
+- **Global Leaderboard (`/leaderboard`)**: Server-verified ranked sprints (85.0% minimum accuracy) across Easy, Medium, and Hard for Solo and Multiplayer.
+- **Duck Locker & Customization (`/settings`)**: 5 built-in color themes, font and caret options, theme-independent duck finishes and accessories, plus the skill-unlocked 150 WPM Cyber Duck.
+
+## Pricing
+- **Guest Play**: $0 free in browser, no account needed. Preferences stay in localStorage.
+- **Free Account**: $0 forever — saves ranked Personal Bests, Global Leaderboard rank, 25-match history, mutual friends, and 150 WPM Cyber Duck unlock.
+- **Optional Supporter Pack (`/support`, `/pricing`)**: $5 one-time payment (or $5+ cumulative voluntary tips) for custom themes, modular layouts, Supporter/Donor badges, extra duck cosmetics, and sound packs. Zero pay-to-win.
+
+## Privacy & Audience
+- Built for solo WPM typists and friends racing live (accounts for ages 13+, 16+ in EEA/UK).
+- Not a classroom teacher portal or casual word-puzzle game.
+- We store only your WPM history and duck settings — no ads, no data sold.
+
+## Pages
+- Play Solo: https://quacktype.com/
+- Multiplayer Lobby: https://quacktype.com/multiplayer
+- Global Leaderboard: https://quacktype.com/leaderboard
+- Pricing & Free Plan: https://quacktype.com/pricing
+- FAQ: https://quacktype.com/faq
+- About & Founder: https://quacktype.com/about
+- Changelog: https://quacktype.com/changelog
+- QuackType vs TypeRacer: https://quacktype.com/vs/typeracer
+- QuackType vs Nitro Type: https://quacktype.com/vs/nitro-type
+- Support & Tips: https://quacktype.com/support
+- Privacy Policy: https://quacktype.com/privacy
+- Terms of Service: https://quacktype.com/terms
+- GitHub: https://github.com/PatricioSal/quacktype

@@ -1,3 +1,5 @@
+const HEYCATCH_INGEST_ORIGIN = "https://in.heycatch.ai";
+
 const LOCAL_DEV_CONNECT_SOURCES = [
   "http://127.0.0.1:8787",
   "ws://127.0.0.1:8787",
@@ -84,7 +86,7 @@ export function buildContentSecurityPolicy(options: {
   realtimeUrl?: string | null;
 }): string {
   const nonce = validateCspNonce(options.nonce, options.isProd);
-  const connectSources = new Set<string>(["'self'"]);
+  const connectSources = new Set<string>(["'self'", HEYCATCH_INGEST_ORIGIN]);
 
   if (!options.isProd) {
     for (const devOrigin of LOCAL_DEV_CONNECT_SOURCES) {

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildPageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Terms of Service — QuackType",
+export const metadata: Metadata = buildPageMetadata({
+  title: "Terms of Service & Fair Play — QuackType",
   description:
     "Eligibility, fair play rules, display name conduct, intellectual property, and service terms for QuackType.",
-};
+  path: "/terms",
+});
 
 function getSupportEmail(): string {
   return (

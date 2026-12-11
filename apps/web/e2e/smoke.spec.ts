@@ -421,6 +421,13 @@ test.describe("Production no-DB E2E smoke suite", () => {
       "/settings",
       "/leaderboard",
       "/multiplayer",
+      "/blog",
+      "/pricing",
+      "/about",
+      "/faq",
+      "/changelog",
+      "/vs/typeracer",
+      "/vs/nitro-type",
       "/privacy",
       "/terms",
     ];
@@ -480,5 +487,47 @@ test.describe("Production no-DB E2E smoke suite", () => {
 
     expect(seenNonces.size).toBe(routes.length);
     expect(routeCspViolations).toEqual([]);
+  });
+
+  test("8. 375px mobile viewport keeps arena playable with 44px tap targets and zero overflow", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/");
+
+    const scrollWidth = await page.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    expect(scrollWidth).toBeLessThanOrEqual(375);
+
+    const difficultyGroup = page.getByRole("group", { name: "Difficulty" });
+    for (const label of ["Easy", "Medium", "Hard"]) {
+      const box = await difficultyGroup
+        .getByRole("button", { name: label })
+        .boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const restartBox = await page
+      .getByRole("button", { name: "Restart" })
+      .boundingBox();
+    expect(restartBox).not.toBeNull();
+    expect(restartBox!.height).toBeGreaterThanOrEqual(44);
+
+    const prompt = page.getByLabel("Typing prompt");
+    const typingInput = page.getByLabel("Typing sprint input");
+    const firstWord =
+      (await prompt.locator('[data-word-index="0"]').textContent())?.trim() ??
+      "";
+    expect(firstWord.length).toBeGreaterThan(0);
+
+    await prompt.click();
+    await expect(typingInput).toBeFocused();
+    await page.keyboard.type(firstWord.slice(0, 2));
+    await expect(typingInput).toBeFocused();
+    await expect(
+      prompt.locator('[data-word-index="0"] [data-char-state="correct"]'),
+    ).toHaveCount(2);
   });
 });

@@ -77,7 +77,7 @@ export function AuthMenu() {
         <Link
           href="/profile"
           title="View profile and Duck Locker"
-          className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] py-1 pl-1.5 pr-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] py-1 pl-1.5 pr-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-0"
         >
           <span className="relative inline-flex shrink-0 items-center justify-center rounded-full bg-[#0b0d11] p-0.5 ring-1 ring-[#262f3f]">
             <DuckAvatar duck={duck} size={20} />
@@ -92,7 +92,7 @@ export function AuthMenu() {
         <button
           type="button"
           onClick={handleSignOut}
-          className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="min-h-[44px] rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-0"
         >
           Sign out
         </button>
@@ -105,7 +105,7 @@ export function AuthMenu() {
       <Link
         href="/settings"
         title="Edit guest display name and customize your duck"
-        className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] py-1 pl-1.5 pr-3 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-alt)] py-1 pl-1.5 pr-3 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)]/60 hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-0"
       >
         <span className="inline-flex shrink-0 items-center justify-center rounded-full bg-[#0b0d11] p-0.5 ring-1 ring-[#262f3f]">
           <DuckAvatar duck={duck} size={20} />
@@ -119,7 +119,7 @@ export function AuthMenu() {
         aria-haspopup="true"
         aria-controls={menuId}
         onClick={() => setMenuOpen((prev) => !prev)}
-        className="rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        className="min-h-[44px] rounded-md border border-[var(--border)] bg-[var(--surface-alt)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-0"
       >
         Sign in
       </button>
@@ -179,7 +179,8 @@ export function AuthMenu() {
             >
               Privacy Policy
             </Link>
-            .
+            . We store only your WPM history and duck settings — no ads, no data
+            sold.
           </p>
 
           <div className="my-3 flex items-center gap-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">

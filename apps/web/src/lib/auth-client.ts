@@ -47,6 +47,13 @@ function useBrowserAuthSession(): AuthSessionState {
   );
   const plan: Plan = rawUser.plan === "pro" ? "pro" : "free";
   const role: UserRole = rawUser.role === "admin" ? "admin" : "user";
+  const rawCreatedAt = (rawUser as { createdAt?: unknown }).createdAt;
+  const createdAt =
+    rawCreatedAt instanceof Date
+      ? rawCreatedAt.toISOString()
+      : typeof rawCreatedAt === "string"
+        ? rawCreatedAt
+        : undefined;
 
   return {
     user: {
@@ -56,6 +63,7 @@ function useBrowserAuthSession(): AuthSessionState {
       image: rawUser.image ?? null,
       plan,
       role,
+      createdAt,
     },
     isPending,
   };

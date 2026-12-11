@@ -75,7 +75,7 @@ export function LiveHud({
       data-hud-density={density}
       className="flex flex-col items-center gap-4"
     >
-      <div className="inline-flex flex-wrap items-center justify-center gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-6 py-3 shadow-sm sm:gap-8">
+      <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 shadow-sm sm:gap-8 sm:px-6 sm:py-3">
         {showWpm ? (
           <div
             data-testid="hud-wpm"

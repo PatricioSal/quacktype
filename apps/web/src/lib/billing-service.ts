@@ -10,6 +10,10 @@ import Stripe from "stripe";
 import { isStaticTestMode, type AppDatabase } from "../db";
 import { payments, users } from "../db/schema";
 import {
+  trackServerPaymentCompleted,
+  trackServerPaymentRefunded,
+} from "./analytics-server";
+import {
   buildTrustedOrigins,
   resolveAuthBaseUrl,
   type AuthEnv,
@@ -70,6 +74,7 @@ export interface BillingServiceDeps {
   origin?: string | null;
   webhookSecret?: string | null;
   now?: Date;
+  request?: Request;
 }
 
 export type BillingCheckoutServiceResult =
@@ -263,6 +268,7 @@ export async function fulfillCompletedCheckoutSession(
   db: AppDatabase,
   session: StripeCheckoutSessionLike,
   now: Date = new Date(),
+  request?: Request,
 ): Promise<{
   fulfilled: boolean;
   plan: Plan;
@@ -304,7 +310,7 @@ export async function fulfillCompletedCheckoutSession(
       ? session.currency.trim().toLowerCase()
       : "usd";
 
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const [existingUser] = await tx
       .select({
         id: users.id,
@@ -318,13 +324,14 @@ export async function fulfillCompletedCheckoutSession(
     if (!existingUser) {
       return {
         fulfilled: false,
-        plan: "free",
+        isNewlyFulfilled: false,
+        plan: "free" as Plan,
         isDonor: false,
         totalDonatedCents: 0,
       };
     }
 
-    await tx
+    const insertedRows = await tx
       .insert(payments)
       .values({
         id: crypto.randomUUID(),
@@ -337,7 +344,8 @@ export async function fulfillCompletedCheckoutSession(
         status: "completed",
         createdAt: now,
       })
-      .onConflictDoNothing({ target: payments.stripeSessionId });
+      .onConflictDoNothing({ target: payments.stripeSessionId })
+      .returning({ id: payments.id });
 
     if (customerId && !existingUser.stripeCustomerId) {
       await tx
@@ -351,9 +359,28 @@ export async function fulfillCompletedCheckoutSession(
     });
     return {
       fulfilled: true,
+      isNewlyFulfilled: insertedRows.length > 0,
       ...summary,
     };
   });
+
+  if (outcome.fulfilled && outcome.isNewlyFulfilled) {
+    await trackServerPaymentCompleted({
+      userId,
+      kind,
+      amountCents,
+      currency,
+      plan: outcome.plan,
+      request,
+    });
+  }
+
+  return {
+    fulfilled: outcome.fulfilled,
+    plan: outcome.plan,
+    isDonor: outcome.isDonor,
+    totalDonatedCents: outcome.totalDonatedCents,
+  };
 }
 
 /**
@@ -381,7 +408,7 @@ export async function handleChargeRefunded(
     return false;
   }
 
-  return db.transaction(async (tx) => {
+  const refundOutcome = await db.transaction(async (tx) => {
     const [paymentRow] = await tx
       .select({
         id: payments.id,
@@ -393,21 +420,39 @@ export async function handleChargeRefunded(
       .limit(1);
 
     if (!paymentRow) {
-      return false;
+      return null;
     }
 
-    if (paymentRow.status !== "refunded") {
+    const isNewlyRefunded = paymentRow.status !== "refunded";
+    if (isNewlyRefunded) {
       await tx
         .update(payments)
         .set({ status: "refunded", refundedAt: now })
         .where(eq(payments.id, paymentRow.id));
     }
 
-    await recomputeUserEntitlements(tx, paymentRow.userId, now, {
+    const summary = await recomputeUserEntitlements(tx, paymentRow.userId, now, {
       preserveExistingPro: false,
     });
-    return true;
+    return {
+      userId: paymentRow.userId,
+      isNewlyRefunded,
+      plan: summary.plan,
+    };
   });
+
+  if (!refundOutcome) {
+    return false;
+  }
+
+  if (refundOutcome.isNewlyRefunded) {
+    await trackServerPaymentRefunded({
+      userId: refundOutcome.userId,
+      plan: refundOutcome.plan,
+    });
+  }
+
+  return true;
 }
 
 /**
@@ -597,6 +642,7 @@ export async function handleBillingConfirm(
       deps.db,
       checkoutSession,
       now,
+      deps.request,
     );
     return {
       status: 200,

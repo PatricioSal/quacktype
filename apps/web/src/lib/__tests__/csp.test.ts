@@ -55,12 +55,13 @@ describe("buildContentSecurityPolicy", () => {
     expect(csp).not.toContain("'unsafe-eval'");
     expect(directives.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "https://realtime.typingarena.dev",
       "wss://realtime.typingarena.dev",
     ]);
   });
 
-  it("keeps connect-src strictly 'self' in production when realtimeUrl is unset", () => {
+  it("keeps connect-src to 'self' and HeyCatch ingest in production when realtimeUrl is unset", () => {
     for (const realtimeUrl of [undefined, null, "", "   "]) {
       const csp = buildContentSecurityPolicy({
         isProd: true,
@@ -69,7 +70,10 @@ describe("buildContentSecurityPolicy", () => {
       });
       const directives = parseDirectives(csp);
 
-      expect(directives.get("connect-src")).toEqual(["'self'"]);
+      expect(directives.get("connect-src")).toEqual([
+        "'self'",
+        "https://in.heycatch.ai",
+      ]);
       expect(directives.get("img-src")).toEqual(EXPECTED_IMG_SRC);
       expect(directives.get("script-src")).toEqual([
         "'self'",
@@ -113,6 +117,7 @@ describe("buildContentSecurityPolicy", () => {
 
     expect(directivesWithNonce.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "http://127.0.0.1:8787",
       "ws://127.0.0.1:8787",
       "http://localhost:8787",
@@ -139,6 +144,7 @@ describe("buildContentSecurityPolicy", () => {
     ]);
     expect(directivesWithoutNonce.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "http://127.0.0.1:8787",
       "ws://127.0.0.1:8787",
       "http://localhost:8787",
@@ -158,6 +164,7 @@ describe("buildContentSecurityPolicy", () => {
 
     expect(directives.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "http://127.0.0.1:8787",
       "ws://127.0.0.1:8787",
       "http://localhost:8787",
@@ -175,6 +182,7 @@ describe("buildContentSecurityPolicy", () => {
 
     expect(directives.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "http://rt.internal:9000",
       "ws://rt.internal:9000",
     ]);
@@ -199,7 +207,10 @@ describe("buildContentSecurityPolicy", () => {
       });
       const directives = parseDirectives(csp);
 
-      expect(directives.get("connect-src")).toEqual(["'self'"]);
+      expect(directives.get("connect-src")).toEqual([
+        "'self'",
+        "https://in.heycatch.ai",
+      ]);
       expect(directives.get("script-src")).toEqual([
         "'self'",
         `'nonce-${TEST_NONCE}'`,

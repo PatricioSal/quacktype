@@ -1,11 +1,22 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Fira_Code, Inter, JetBrains_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { ActiveRoomHost } from "@/components/ActiveRoomHost";
 import { ActiveRoomProvider } from "@/components/ActiveRoomProvider";
 import { AppFooter } from "@/components/AppFooter";
 import { AppNav } from "@/components/AppNav";
+import { HeyCatchIdentitySync } from "@/components/HeyCatchIdentitySync";
 import { PreferencesProvider } from "@/components/PreferencesProvider";
+import { hasPublishedBlogArticles } from "@/lib/heycatch-blog";
+import {
+  OG_IMAGE_ALT,
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_URL,
+  OG_IMAGE_WIDTH,
+  SITE_ORIGIN,
+} from "@/lib/seo";
 import "./globals.css";
 
 const jetbrainsMono = JetBrains_Mono({
@@ -27,23 +38,64 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://quacktype.com"),
-  title: "QuackType — Competitive Typing & Duck Races",
+  metadataBase: new URL(SITE_ORIGIN),
+  title: "QuackType — Free WPM Typing Game & Live Duck Races",
   description:
-    "Fast, keyboard-first competitive typing sprints pairing distraction-free solo practice with live 4-player duck races, Pacer Bot, and Duck Locker cosmetics.",
+    "QuackType is a free browser typing game for 30-word solo WPM sprints and live 4-player duck races, with no account needed.",
+  alternates: {
+    canonical: `${SITE_ORIGIN}/`,
+  },
   openGraph: {
-    title: "QuackType — Competitive Typing & Duck Races",
+    title: "QuackType — Free WPM Typing Game & Live Duck Races",
     description:
-      "Distraction-free solo typing sprints, live 4-player duck races, and theme-independent duck cosmetics.",
-    url: "https://quacktype.com",
+      "QuackType is a free browser typing game for 30-word solo WPM sprints, live 4-player duck races, and Duck Locker cosmetics.",
+    url: `${SITE_ORIGIN}/`,
     siteName: "QuackType",
     type: "website",
+    images: [
+      {
+        url: OG_IMAGE_URL,
+        width: OG_IMAGE_WIDTH,
+        height: OG_IMAGE_HEIGHT,
+        alt: OG_IMAGE_ALT,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "QuackType — Competitive Typing & Duck Races",
+    title: "QuackType — Free WPM Typing Game & Live Duck Races",
     description:
-      "Fast, keyboard-first competitive typing sprints and live 4-player duck races.",
+      "QuackType is a free browser typing game for solo WPM sprints and live 4-player duck races.",
+    images: [OG_IMAGE_URL],
+  },
+};
+
+const ORGANIZATION_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "QuackType",
+  url: SITE_ORIGIN,
+  logo: `${SITE_ORIGIN}/icon.svg`,
+  // Add a 3rd+ owned social/directory profile URL (e.g., X, LinkedIn, YouTube, Product Hunt) once live.
+  sameAs: [
+    "https://github.com/PatricioSal/quacktype",
+    "https://github.com/PatricioSal",
+  ],
+};
+
+const WEB_APPLICATION_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "QuackType",
+  url: "https://quacktype.com",
+  description:
+    "Free keyboard-first WPM typing game pairing 30-word solo sprints with live 4-player duck races, Pacer Bot, and Duck Locker cosmetics.",
+  applicationCategory: "GameApplication",
+  operatingSystem: "Any",
+  offers: {
+    "@type": "Offer",
+    price: "0",
+    priceCurrency: "USD",
   },
 };
 
@@ -53,6 +105,11 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   await connection();
+  const isVercelDeployment = process.env.VERCEL === "1";
+  const [nonce, showBlog] = await Promise.all([
+    headers().then((hdrs) => hdrs.get("x-nonce") ?? undefined),
+    hasPublishedBlogArticles(),
+  ]);
 
   return (
     <html
@@ -64,10 +121,25 @@ export default async function RootLayout({
       className={`${jetbrainsMono.variable} ${firaCode.variable} ${inter.variable}`}
     >
       <body className="min-h-screen antialiased">
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(ORGANIZATION_JSON_LD),
+          }}
+        />
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(WEB_APPLICATION_JSON_LD),
+          }}
+        />
         <PreferencesProvider>
+          <HeyCatchIdentitySync />
           <ActiveRoomProvider>
             <div className="flex min-h-screen flex-col">
-              <AppNav />
+              <AppNav showBlog={showBlog} />
               <div className="flex-1">
                 {children}
                 <ActiveRoomHost />
@@ -76,6 +148,7 @@ export default async function RootLayout({
             </div>
           </ActiveRoomProvider>
         </PreferencesProvider>
+        {isVercelDeployment ? <Analytics /> : null}
       </body>
     </html>
   );

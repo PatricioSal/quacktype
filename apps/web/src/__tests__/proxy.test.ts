@@ -62,6 +62,7 @@ describe("proxy CSP middleware", () => {
     ]);
     expect(directives.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "https://realtime.typingarena.dev",
       "wss://realtime.typingarena.dev",
     ]);
@@ -101,6 +102,7 @@ describe("proxy CSP middleware", () => {
     ]);
     expect(directives.get("connect-src")).toEqual([
       "'self'",
+      "https://in.heycatch.ai",
       "http://127.0.0.1:8787",
       "ws://127.0.0.1:8787",
       "http://localhost:8787",
@@ -163,5 +165,61 @@ describe("proxy CSP middleware", () => {
         headers: { purpose: "prefetch" },
       }),
     ).toBe(true);
+  });
+
+  it("configures HeyCatch short-link redirects with built-in platforms before the single-char fallback", async () => {
+    const redirects = await nextConfig.redirects?.();
+    expect(redirects).toEqual([
+      {
+        source: "/x",
+        destination: "/?utm_source=x&utm_campaign=heycatch&utm_content=x",
+        permanent: false,
+      },
+      {
+        source: "/f",
+        destination: "/?utm_source=facebook&utm_campaign=heycatch&utm_content=f",
+        permanent: false,
+      },
+      {
+        source: "/i",
+        destination: "/?utm_source=instagram&utm_campaign=heycatch&utm_content=i",
+        permanent: false,
+      },
+      {
+        source: "/r",
+        destination: "/?utm_source=reddit&utm_campaign=heycatch&utm_content=r",
+        permanent: false,
+      },
+      {
+        source: "/l",
+        destination: "/?utm_source=linkedin&utm_campaign=heycatch&utm_content=l",
+        permanent: false,
+      },
+      {
+        source: "/t",
+        destination: "/?utm_source=tiktok&utm_campaign=heycatch&utm_content=t",
+        permanent: false,
+      },
+      {
+        source: "/y",
+        destination: "/?utm_source=youtube&utm_campaign=heycatch&utm_content=y",
+        permanent: false,
+      },
+      {
+        source: "/h",
+        destination: "/?utm_source=threads&utm_campaign=heycatch&utm_content=h",
+        permanent: false,
+      },
+      {
+        source: "/p",
+        destination: "/?utm_source=pinterest&utm_campaign=heycatch&utm_content=p",
+        permanent: false,
+      },
+      {
+        source: "/:l([a-z0-9])",
+        destination: "/?utm_campaign=heycatch&utm_content=:l",
+        permanent: false,
+      },
+    ]);
   });
 });

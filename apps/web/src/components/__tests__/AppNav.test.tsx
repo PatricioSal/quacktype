@@ -257,4 +257,28 @@ describe("AppNav", () => {
     expect(header.className).toMatch(/\brelative\b/);
     expect(header.className).toMatch(/\bz-(?:40|50)\b/);
   });
+
+  it("hides Blog link by default and renders it active on /blog routes when showBlog is true", () => {
+    usePathnameMock.mockReturnValue("/blog/sample-post");
+
+    const { rerender } = render(
+      <PreferencesProvider>
+        <AppNav />
+      </PreferencesProvider>,
+    );
+
+    expect(
+      screen.queryByRole("link", { name: /^blog$/i }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <PreferencesProvider>
+        <AppNav showBlog />
+      </PreferencesProvider>,
+    );
+
+    const blogLink = screen.getByRole("link", { name: /^blog$/i });
+    expect(blogLink).toHaveAttribute("href", "/blog");
+    expect(blogLink).toHaveAttribute("aria-current", "page");
+  });
 });

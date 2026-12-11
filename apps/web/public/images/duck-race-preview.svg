@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" fill="none" role="img" aria-labelledby="race-preview-title race-preview-desc">
+  <title id="race-preview-title">QuackType 4-Player Duck Race &amp; Personal Best Preview</title>
+  <desc id="race-preview-desc">Four flat-shaded ducks racing across four lanes toward a checkered finish line with live WPM telemetry, a labeled Pacer Bot lane, and a 112 WPM Personal Best result.</desc>
+
+  <!-- Card Surface -->
+  <rect x="1" y="1" width="718" height="228" rx="14" fill="#0b0d11" stroke="#262f3f" stroke-width="2" />
+
+  <!-- Top Race Header Bar -->
+  <rect x="16" y="14" width="688" height="32" rx="8" fill="#12161d" stroke="#262f3f" />
+  <circle cx="32" cy="30" r="4" fill="#22c55e" />
+  <text x="44" y="34" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">4-PLAYER DUCK RACE · STRICT WORD LOCK</text>
+
+  <!-- Finished PB Pill -->
+  <rect x="448" y="19" width="244" height="22" rx="11" fill="#facc15" fill-opacity="0.14" stroke="#facc15" stroke-opacity="0.45" />
+  <text x="570" y="34" text-anchor="middle" fill="#facc15" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">NEW PERSONAL BEST · 112 WPM · 98.4% ACC</text>
+
+  <!-- Checkered Finish Line -->
+  <g opacity="0.9">
+    <rect x="614" y="56" width="6" height="156" fill="#1e293b" />
+    <rect x="614" y="56" width="6" height="12" fill="#e2e8f0" />
+    <rect x="614" y="80" width="6" height="12" fill="#e2e8f0" />
+    <rect x="614" y="104" width="6" height="12" fill="#e2e8f0" />
+    <rect x="614" y="128" width="6" height="12" fill="#e2e8f0" />
+    <rect x="614" y="152" width="6" height="12" fill="#e2e8f0" />
+    <rect x="614" y="176" width="6" height="12" fill="#e2e8f0" />
+    <rect x="614" y="200" width="6" height="12" fill="#e2e8f0" />
+  </g>
+
+  <!-- Lane 1: Mallard Teal (Leader crossing finish) -->
+  <rect x="16" y="56" width="688" height="34" rx="8" fill="#12161d" stroke="#262f3f" />
+  <text x="28" y="77" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">SpeedyMallard</text>
+  <rect x="150" y="70" width="464" height="6" rx="3" fill="#1e293b" />
+  <rect x="150" y="70" width="435" height="6" rx="3" fill="url(#trailGold)" />
+  <g transform="translate(570, 56) scale(0.54)">
+    <path d="M12 37C10.5 34.5 11.2 31.5 13.8 31.2C16.2 31 18.2 33 20.5 33.4C23.5 33.8 25.2 30.8 29.8 30.8C36.8 30.8 44.5 34.5 45.2 42.2C45.8 49 40.5 54 31.8 54C22.4 54 14.8 48.2 12 37Z" fill="#0d9488" stroke="#090d14" stroke-width="2.4" />
+    <circle cx="33.5" cy="23.5" r="10.2" fill="#0f766e" stroke="#090d14" stroke-width="2.4" />
+    <path d="M41.2 22.8C45.8 21.8 51.8 23 52.5 25.3C53.1 27.2 49.6 28.8 44.6 28.6C42.2 28.5 40.5 27.6 40.2 26.2C40 24.8 40.3 23.2 41.2 22.8Z" fill="#f59e0b" stroke="#090d14" stroke-width="2.1" />
+    <rect x="29.6" y="18.6" width="6.4" height="4.8" rx="1.2" fill="#090d14" />
+    <rect x="36.6" y="18.6" width="6.4" height="4.8" rx="1.2" fill="#090d14" />
+  </g>
+  <text x="692" y="77" text-anchor="end" fill="#facc15" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">112 WPM</text>
+
+  <!-- Lane 2: Classic Gold + Crown -->
+  <rect x="16" y="96" width="688" height="34" rx="8" fill="#12161d" stroke="#262f3f" />
+  <text x="28" y="117" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">KeycapKing</text>
+  <rect x="150" y="110" width="464" height="6" rx="3" fill="#1e293b" />
+  <rect x="150" y="110" width="385" height="6" rx="3" fill="url(#trailTeal)" />
+  <g transform="translate(520, 96) scale(0.54)">
+    <path d="M12 37C10.5 34.5 11.2 31.5 13.8 31.2C16.2 31 18.2 33 20.5 33.4C23.5 33.8 25.2 30.8 29.8 30.8C36.8 30.8 44.5 34.5 45.2 42.2C45.8 49 40.5 54 31.8 54C22.4 54 14.8 48.2 12 37Z" fill="#facc15" stroke="#090d14" stroke-width="2.4" />
+    <circle cx="33.5" cy="23.5" r="10.2" fill="#fde047" stroke="#090d14" stroke-width="2.4" />
+    <path d="M25.5 15.2L24.5 8.5L29.5 11.8L33.2 6.8L36.8 11.8L41.5 8.8L40.5 15.2Z" fill="#facc15" stroke="#090d14" stroke-width="1.9" />
+    <path d="M41.2 22.8C45.8 21.8 51.8 23 52.5 25.3C53.1 27.2 49.6 28.8 44.6 28.6C42.2 28.5 40.5 27.6 40.2 26.2C40 24.8 40.3 23.2 41.2 22.8Z" fill="#f97316" stroke="#090d14" stroke-width="2.1" />
+    <circle cx="37.2" cy="21.5" r="2.1" fill="#090d14" />
+  </g>
+  <text x="692" y="117" text-anchor="end" fill="#2dd4bf" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">104 WPM</text>
+
+  <!-- Lane 3: Royal Obsidian + Golden Top Hat -->
+  <rect x="16" y="136" width="688" height="34" rx="8" fill="#12161d" stroke="#262f3f" />
+  <text x="28" y="157" fill="#e2e8f0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">DvorakAda</text>
+  <rect x="150" y="150" width="464" height="6" rx="3" fill="#1e293b" />
+  <rect x="150" y="150" width="330" height="6" rx="3" fill="url(#trailSpark)" />
+  <g transform="translate(465, 136) scale(0.54)">
+    <path d="M12 37C10.5 34.5 11.2 31.5 13.8 31.2C16.2 31 18.2 33 20.5 33.4C23.5 33.8 25.2 30.8 29.8 30.8C36.8 30.8 44.5 34.5 45.2 42.2C45.8 49 40.5 54 31.8 54C22.4 54 14.8 48.2 12 37Z" fill="#111827" stroke="#facc15" stroke-width="2.4" />
+    <circle cx="33.5" cy="23.5" r="10.2" fill="#111827" stroke="#facc15" stroke-width="2.4" />
+    <path d="M25.8 15.2L27.2 4.5H39.8L41.2 15.2Z" fill="#111827" stroke="#facc15" stroke-width="1.9" />
+    <rect x="21.5" y="14.5" width="24" height="3.1" rx="1.5" fill="#111827" stroke="#facc15" stroke-width="1.5" />
+    <path d="M41.2 22.8C45.8 21.8 51.8 23 52.5 25.3C53.1 27.2 49.6 28.8 44.6 28.6C42.2 28.5 40.5 27.6 40.2 26.2C40 24.8 40.3 23.2 41.2 22.8Z" fill="#fbbf24" stroke="#090d14" stroke-width="2.1" />
+    <circle cx="37.2" cy="21.5" r="2.1" fill="#facc15" />
+  </g>
+  <text x="692" y="157" text-anchor="end" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">96 WPM</text>
+
+  <!-- Lane 4: Labeled Pacer Bot (Cyber Duck) -->
+  <rect x="16" y="176" width="688" height="34" rx="8" fill="#12161d" stroke="#262f3f" />
+  <text x="28" y="197" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">Pacer Bot</text>
+  <rect x="92" y="185" width="38" height="16" rx="4" fill="#22d3ee" fill-opacity="0.14" stroke="#22d3ee" stroke-opacity="0.45" />
+  <text x="111" y="196" text-anchor="middle" fill="#22d3ee" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700">BOT</text>
+  <rect x="150" y="190" width="464" height="6" rx="3" fill="#1e293b" />
+  <rect x="150" y="190" width="265" height="6" rx="3" fill="#22d3ee" fill-opacity="0.7" />
+  <g transform="translate(400, 176) scale(0.54)">
+    <path d="M12 37C10.5 34.5 11.2 31.5 13.8 31.2C16.2 31 18.2 33 20.5 33.4C23.5 33.8 25.2 30.8 29.8 30.8C36.8 30.8 44.5 34.5 45.2 42.2C45.8 49 40.5 54 31.8 54C22.4 54 14.8 48.2 12 37Z" fill="#1e293b" stroke="#090d14" stroke-width="2.4" />
+    <circle cx="33.5" cy="23.5" r="10.2" fill="#1e293b" stroke="#090d14" stroke-width="2.4" />
+    <rect x="29.5" y="19.5" width="13.5" height="5.5" rx="2.6" fill="#090d14" stroke="#22d3ee" stroke-width="1.6" />
+    <line x1="32" y1="22.2" x2="40.5" y2="22.2" stroke="#67e8f9" stroke-width="2" stroke-linecap="round" />
+    <path d="M41.2 22.8C45.8 21.8 51.8 23 52.5 25.3C53.1 27.2 49.6 28.8 44.6 28.6C42.2 28.5 40.5 27.6 40.2 26.2C40 24.8 40.3 23.2 41.2 22.8Z" fill="#38bdf8" stroke="#090d14" stroke-width="2.1" />
+  </g>
+  <text x="692" y="197" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">80 WPM</text>
+
+  <defs>
+    <linearGradient id="trailGold" x1="150" y1="73" x2="585" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#facc15" />
+    </linearGradient>
+    <linearGradient id="trailTeal" x1="150" y1="113" x2="535" y2="113" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2dd4bf" />
+    </linearGradient>
+    <linearGradient id="trailSpark" x1="150" y1="153" x2="480" y2="153" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="60%" stop-color="#facc15" />
+      <stop offset="100%" stop-color="#fb923c" />
+    </linearGradient>
+  </defs>
+</svg>

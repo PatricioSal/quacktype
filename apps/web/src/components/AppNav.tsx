@@ -11,12 +11,16 @@ import {
 import { AuthMenu } from "@/components/AuthMenu";
 import { QuackTypeLogo } from "@/components/QuackTypeLogo";
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { href: "/", label: "Solo" },
   { href: "/multiplayer", label: "Multiplayer" },
   { href: "/leaderboard", label: "Leaderboard" },
   { href: "/support", label: "Support" },
 ] as const;
+
+export interface AppNavProps {
+  showBlog?: boolean;
+}
 
 const PROTECTED_HREFS = new Set<string>(["/", "/multiplayer"]);
 
@@ -45,10 +49,13 @@ function getRoomStatusChipLabel(
  * Minimalist keyboard-friendly top navigation bar with live identity, auth controls,
  * and persistent multiplayer room session tab.
  */
-export function AppNav() {
+export function AppNav({ showBlog = false }: AppNavProps = {}) {
   const pathname = usePathname();
   const { activeRoomCode, roomStatus, countdownSeconds, requestLeave } =
     useActiveRoom();
+  const navItems = showBlog
+    ? [...BASE_NAV_ITEMS, { href: "/blog", label: "Blog" }]
+    : BASE_NAV_ITEMS;
   const isRoomActive = isRoomRouteMatch(pathname, activeRoomCode);
   const isFriendsActive =
     pathname === "/friends" || Boolean(pathname?.startsWith("/friends/"));
@@ -89,7 +96,7 @@ export function AppNav() {
           </Link>
 
           <ul className="flex flex-wrap items-center gap-1 sm:gap-2">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const isActive =
                 item.href === "/"
                   ? pathname === "/"
@@ -102,7 +109,7 @@ export function AppNav() {
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
                     onClick={(event) => handleProtectedClick(event, item.href)}
-                    className={`relative rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    className={`relative inline-flex min-h-[44px] items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[36px] ${
                       isActive
                         ? "text-[var(--accent)]"
                         : "text-[var(--muted)] hover:bg-[var(--surface-alt)]/50 hover:text-[var(--text)]"
@@ -159,7 +166,7 @@ export function AppNav() {
             aria-label="Friends"
             title="Friends"
             aria-current={isFriendsActive ? "page" : undefined}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:h-8 sm:w-8 ${
               isFriendsActive
                 ? "border-[var(--accent)]/60 bg-[var(--accent)]/15 text-[var(--accent)]"
                 : "border-[var(--border)] bg-[var(--surface-alt)] text-[var(--muted)] hover:border-[var(--accent)]/60 hover:text-[var(--text)]"
